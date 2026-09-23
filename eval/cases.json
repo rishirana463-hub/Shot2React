@@ -1,0 +1,202 @@
+[
+  {
+    "id": "navbar-light",
+    "category": "Navigation",
+    "width": 1200,
+    "height": 360,
+    "description": "Navigation links and search on a light background",
+    "screenshot": "screenshots/navbar-light.png",
+    "theme": "light",
+    "html": "<nav><b>Orbit</b><span>Product　Solutions　Pricing</span><button>Get started →</button></nav><h1>Everything in its place.</h1>"
+  },
+  {
+    "id": "navbar-dark",
+    "category": "Navigation",
+    "width": 1000,
+    "height": 420,
+    "description": "Dark navigation with sidebar",
+    "screenshot": "screenshots/navbar-dark.png",
+    "theme": "dark",
+    "html": "<aside>◈ Studio<br/><br/>Overview<br/>Projects<br/>Members<br/>Settings</aside><article><nav><b>Workspace</b><input placeholder='Search projects'/></nav><h1>Welcome back, Sam.</h1></article>"
+  },
+  {
+    "id": "hero-editorial",
+    "category": "Hero",
+    "width": 1200,
+    "height": 800,
+    "description": "Serif editorial hero and two project cards",
+    "screenshot": "screenshots/hero-editorial.png",
+    "theme": "light",
+    "html": "<nav><b>form & field</b><span>Work　Studio　Contact</span></nav><h1 class='serif'>Good things grow<br/>from great design.</h1><p>Thoughtful brands and digital experiences.</p><button>Explore our work →</button><div class='grid'><section>Bloom®<p>Brand identity</p></section><section>Slow living.<p>Digital design</p></section></div>"
+  },
+  {
+    "id": "hero-saas",
+    "category": "Hero",
+    "width": 1200,
+    "height": 760,
+    "description": "Centered product hero with badge and metric cards",
+    "screenshot": "screenshots/hero-saas.png",
+    "theme": "light",
+    "html": "<nav><b>Focus</b><span>Features　Pricing　Log in</span></nav><header><small>INTRODUCING FOCUS 2.0</small><h1>Make room for<br/>your best work.</h1><p>One calm place for all your projects.</p><button>Start for free</button></header><div class='grid'><section><h2>12</h2>Active projects</section><section><h2>98%</h2>On track</section><section><h2>4.9</h2>Team happiness</section></div>"
+  },
+  {
+    "id": "pricing-three",
+    "category": "Pricing",
+    "width": 1200,
+    "height": 800,
+    "description": "Three pricing cards with featured plan",
+    "screenshot": "screenshots/pricing-three.png",
+    "theme": "light",
+    "html": "<header><h1>Simple, honest pricing.</h1><p>Choose the space you need.</p></header><div class='grid'><section><h2>Starter</h2><h1>$0</h1><p>3 projects<br/>Community support</p><button>Get started</button></section><section class='accent'><h2>Pro</h2><h1>$19</h1><p>Unlimited projects<br/>Priority support</p><button>Choose Pro</button></section><section><h2>Team</h2><h1>$49</h1><p>Shared workspaces<br/>Team analytics</p><button>Contact us</button></section></div>"
+  },
+  {
+    "id": "pricing-toggle",
+    "category": "Pricing",
+    "width": 900,
+    "height": 700,
+    "description": "Compact pricing with monthly yearly toggle",
+    "screenshot": "screenshots/pricing-toggle.png",
+    "theme": "light",
+    "html": "<header><small>PLANS FOR EVERY IDEA</small><h1>Build something great.</h1><button>Monthly</button>　Yearly <small>Save 20%</small></header><section class='narrow'><h2>Creator</h2><h1>$12 <small>/ month</small></h1><p>✓ 100 generations<br/>✓ Version history<br/>✓ Export your code</p><button>Start creating →</button></section>"
+  },
+  {
+    "id": "login-split",
+    "category": "Login",
+    "width": 1100,
+    "height": 760,
+    "description": "Split login form with colored illustration panel",
+    "screenshot": "screenshots/login-split.png",
+    "theme": "light",
+    "html": "<div class='grid'><section class='accent'><h1>A fresh start<br/>for your ideas.</h1><div class='orb'></div></section><section><h2>Welcome back</h2><p>Sign in to continue</p><label>Email<input value='sam@example.com'/></label><label>Password<input value='••••••••'/></label><button>Sign in</button><p>Forgot password?</p></section></div>"
+  },
+  {
+    "id": "login-minimal",
+    "category": "Login",
+    "width": 700,
+    "height": 650,
+    "description": "Centered minimal sign in card",
+    "screenshot": "screenshots/login-minimal.png",
+    "theme": "light",
+    "html": "<section class='narrow'><h2>◈ Paper</h2><h1>Welcome home.</h1><label>Email address<input placeholder='you@example.com'/></label><label>Password<input placeholder='Enter your password'/></label><button>Continue →</button><p>New here? Create an account</p></section>"
+  },
+  {
+    "id": "dashboard-metrics",
+    "category": "Dashboard",
+    "width": 1280,
+    "height": 800,
+    "description": "Dashboard cards and bar chart",
+    "screenshot": "screenshots/dashboard-metrics.png",
+    "theme": "light",
+    "html": "<nav><b>Pulse analytics</b><span>This month　Export ↓</span></nav><h1>Your overview</h1><div class='grid'><section>Revenue<h2>$42,580</h2><small>↑ 12.4%</small></section><section>Customers<h2>2,840</h2><small>↑ 8.2%</small></section><section>Conversion<h2>4.8%</h2><small>↑ 1.1%</small></section></div><section><h2>Monthly revenue</h2><div class='bars'><i style='height:40%'></i><i style='height:65%'></i><i style='height:48%'></i><i style='height:85%'></i><i style='height:70%'></i><i style='height:95%'></i></div></section>"
+  },
+  {
+    "id": "dashboard-tasks",
+    "category": "Dashboard",
+    "width": 1100,
+    "height": 800,
+    "description": "Three column kanban task board",
+    "screenshot": "screenshots/dashboard-tasks.png",
+    "theme": "light",
+    "html": "<nav><b>Northstar</b><button>+ Add task</button></nav><h1>Website redesign</h1><div class='grid'><section><h2>To do · 2</h2><article>Research competitors<p>Design · Sam</p></article><article>Write homepage copy<p>Content · Alex</p></article></section><section><h2>In progress · 1</h2><article>Build wireframes<p>Design · Jo</p></article></section><section><h2>Done · 1</h2><article>Project kickoff<p>Team · Monday</p></article></section></div>"
+  },
+  {
+    "id": "table-invoices",
+    "category": "Table",
+    "width": 1200,
+    "height": 700,
+    "description": "Invoices with status badges and numeric columns",
+    "screenshot": "screenshots/table-invoices.png",
+    "theme": "light",
+    "html": "<nav><h1>Invoices</h1><button>+ New invoice</button></nav><input placeholder='Search invoices…'/><table><tr><th>Invoice</th><th>Customer</th><th>Status</th><th>Amount</th></tr><tr><td>INV-1042</td><td>Acme Studio</td><td><small>Paid</small></td><td>$1,200.00</td></tr><tr><td>INV-1041</td><td>Bloom Design</td><td><small>Pending</small></td><td>$850.00</td></tr><tr><td>INV-1040</td><td>Orbit Labs</td><td><small>Paid</small></td><td>$2,450.00</td></tr></table>"
+  },
+  {
+    "id": "table-team",
+    "category": "Table",
+    "width": 1000,
+    "height": 650,
+    "description": "Team directory and permission roles",
+    "screenshot": "screenshots/table-team.png",
+    "theme": "light",
+    "html": "<h1>Team members</h1><p>Manage access to your workspace.</p><nav><input placeholder='Find a member'/><button>Invite member</button></nav><table><tr><th>Name</th><th>Email</th><th>Role</th></tr><tr><td>● Alex Chen</td><td>alex@example.com</td><td>Owner</td></tr><tr><td>● Sam Rivera</td><td>sam@example.com</td><td>Editor</td></tr><tr><td>● Jo Taylor</td><td>jo@example.com</td><td>Viewer</td></tr></table>"
+  },
+  {
+    "id": "chat-desktop",
+    "category": "Chat",
+    "width": 1100,
+    "height": 760,
+    "description": "Conversation sidebar and message bubbles",
+    "screenshot": "screenshots/chat-desktop.png",
+    "theme": "light",
+    "html": "<aside><h2>Messages</h2>Alex Chen<br/><br/>Design team<br/><br/>Sam Rivera</aside><article><nav><b>Alex Chen</b><small>Online</small></nav><p class='bubble'>Hey! How is the homepage coming along?</p><p class='bubble reply'>Just finishing the last section. Ready for a look?</p><p class='bubble'>Absolutely. Send it over!</p><input placeholder='Write a message…'/><button>Send →</button></article>"
+  },
+  {
+    "id": "chat-mobile",
+    "category": "Mobile chat",
+    "width": 375,
+    "height": 812,
+    "description": "Mobile conversation with compact composer",
+    "screenshot": "screenshots/chat-mobile.png",
+    "theme": "light",
+    "html": "<nav><b>← Alex Chen</b><span>⋮</span></nav><small>Today, 10:42 AM</small><p class='bubble'>Coffee later?</p><p class='bubble reply'>Sounds great! 3 pm?</p><p class='bubble'>See you there ☕</p><footer><input placeholder='Message'/><button>↑</button></footer>"
+  },
+  {
+    "id": "mobile-shop",
+    "category": "Mobile shop",
+    "width": 375,
+    "height": 812,
+    "description": "Mobile product detail with placeholder art",
+    "screenshot": "screenshots/mobile-shop.png",
+    "theme": "light",
+    "html": "<nav>←<b>Objects</b>♡</nav><div class='product-art'><div class='orb'></div></div><small>EVERYDAY ESSENTIALS</small><h1>Morning mug</h1><h2>$28.00</h2><p>A little ritual, made from natural clay.</p><button>Add to bag →</button>"
+  },
+  {
+    "id": "mobile-profile",
+    "category": "Mobile profile",
+    "width": 375,
+    "height": 812,
+    "description": "Mobile profile and settings list",
+    "screenshot": "screenshots/mobile-profile.png",
+    "theme": "light",
+    "html": "<nav>←<b>Your profile</b>⋮</nav><header><div class='avatar'>SR</div><h2>Sam Rivera</h2><p>Designer & maker</p></header><section><p>Personal information　›</p><hr/><p>Notifications　›</p><hr/><p>Privacy & security　›</p></section><button>Edit profile</button>"
+  },
+  {
+    "id": "settings-general",
+    "category": "Settings",
+    "width": 1100,
+    "height": 760,
+    "description": "Settings form with sidebar tabs",
+    "screenshot": "screenshots/settings-general.png",
+    "theme": "light",
+    "html": "<aside><h2>Settings</h2>General<br/><br/>Members<br/><br/>Billing<br/><br/>Security</aside><article><h1>Workspace settings</h1><p>Make this space your own.</p><section><label>Workspace name<input value='Design Studio'/></label><label>Website<input value='studio.example.com'/></label><label>About<textarea>Thoughtful design for ambitious teams.</textarea></label><button>Save changes</button></section></article>"
+  },
+  {
+    "id": "settings-notifications",
+    "category": "Settings",
+    "width": 900,
+    "height": 700,
+    "description": "Notification preferences with switches",
+    "screenshot": "screenshots/settings-notifications.png",
+    "theme": "light",
+    "html": "<h1>Notifications</h1><p>Choose what you want to hear about.</p><section><nav><div><h2>Product updates</h2><p>New features and improvements</p></div><button>On</button></nav><hr/><nav><div><h2>Weekly digest</h2><p>A summary of your activity</p></div><button>Off</button></nav><hr/><nav><div><h2>Team activity</h2><p>Comments and mentions</p></div><button>On</button></nav></section>"
+  },
+  {
+    "id": "gallery-cards",
+    "category": "Gallery",
+    "width": 1200,
+    "height": 800,
+    "description": "Portfolio cards with large geometric thumbnail blocks",
+    "screenshot": "screenshots/gallery-cards.png",
+    "theme": "light",
+    "html": "<nav><b>Selected works</b><span>All　Branding　Digital</span></nav><h1>Made with intention.</h1><div class='grid'><section><div class='product-art'>bloom®</div><h2>Bloom identity</h2><p>Brand strategy · 2025</p></section><section><div class='product-art peach'>slow.</div><h2>Slow living</h2><p>Digital experience · 2025</p></section></div>"
+  },
+  {
+    "id": "empty-state",
+    "category": "Empty state",
+    "width": 900,
+    "height": 650,
+    "description": "Empty project library with centered call to action",
+    "screenshot": "screenshots/empty-state.png",
+    "theme": "light",
+    "html": "<nav><b>Your projects</b><button>+ New project</button></nav><header><div class='orb'></div><h1>A little room for possibility.</h1><p>Your next idea starts with one small step.</p><button>Create your first project →</button></header>"
+  }
+]

@@ -1,0 +1,110 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model users {
+  id            String        @id
+  email         String        @unique
+  password_hash String?
+  google_id     String?       @unique
+  name          String
+  created_at    DateTime      @default(now()) @db.Timestamptz
+  projects      projects[]
+  generations   generations[]
+  feedback      feedback[]
+  sessions      sessions[]
+}
+
+model projects {
+  id           String        @id
+  user_id      String
+  user         users         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  title        String
+  image_key    String
+  image_width  Int
+  image_height Int
+  created_at   DateTime      @default(now()) @db.Timestamptz
+  updated_at   DateTime      @default(now()) @db.Timestamptz
+  generations  generations[]
+  shares       shares[]
+
+  @@index([user_id, updated_at(sort: Desc)], map: "projects_owner")
+}
+
+model generations {
+  id                String     @id
+  project_id        String
+  user_id           String
+  project           projects   @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  user              users      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  version_no        Int
+  base_version_no   Int?
+  instruction       String     @default("")
+  options           Json       @default("{}")
+  code              String?
+  status            String
+  error_code        String?
+  model             String
+  prompt_tokens     Int?
+  completion_tokens Int?
+  latency_ms        Int?
+  created_at        DateTime   @default(now()) @db.Timestamptz
+  shares            shares[]
+  feedback          feedback[]
+
+  @@unique([project_id, version_no])
+  @@index([user_id, created_at], map: "generations_usage")
+}
+
+model shares {
+  id            String      @id
+  project_id    String
+  generation_id String
+  project       projects    @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  generation    generations @relation(fields: [generation_id], references: [id], onDelete: Cascade)
+  token         String      @unique
+  view_count    Int         @default(0)
+  revoked_at    DateTime?   @db.Timestamptz
+  created_at    DateTime    @default(now()) @db.Timestamptz
+  reports       reports[]
+}
+
+model feedback {
+  generation_id String
+  user_id       String
+  generation    generations @relation(fields: [generation_id], references: [id], onDelete: Cascade)
+  user          users       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  rating        Int         @db.SmallInt
+  comment       String?
+
+  @@id([generation_id, user_id])
+}
+
+model reports {
+  id         String   @id
+  share_id   String
+  share      shares   @relation(fields: [share_id], references: [id], onDelete: Cascade)
+  reason     String
+  created_at DateTime @default(now()) @db.Timestamptz
+}
+
+model sessions {
+  sid     String   @id
+  sess    Json
+  expire  DateTime @db.Timestamptz
+  user_id String?
+  user    users?   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id], map: "sessions_user")
+  @@index([expire], map: "sessions_expiry")
+}
+
+model quota_lock {
+  id Int @id
+}
+
+model storage_deletions {
+  image_key  String   @id
+  created_at DateTime @default(now()) @db.Timestamptz
+}

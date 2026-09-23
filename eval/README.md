@@ -1,0 +1,7 @@
+# Prompt evaluation
+
+The 20 fixtures are original synthetic interfaces: two navbars, two heroes, two pricing pages, two login forms, two dashboards, two tables, two chats, two mobile screens, two settings pages, a gallery and an empty state. `cases.json` records dimensions, descriptions and source markup. Fixtures contain no user screenshots or third-party UI assets.
+
+Generate the original PNGs with `node --import tsx eval/fixtures.ts`, then run `npm run eval -- --provider gemini --prompt v1`. Configure `LLM_API_KEY` in the root `.env`. Real provider calls incur provider usage. `--provider fake` is an explicitly labeled harness smoke test, not a model quality benchmark.
+
+Each case uses the production provider and validator, bundles via esbuild without executing generated code on the server, then runs in an empty Chromium context with network access limited to its harness and Tailwind Play CDN. No application session or user data is present. PNGs are resized to 320px wide for pixelmatch (threshold 0.1); similarity is one minus mismatched pixel fraction. Compile and error-free render rates use all 20 cases; mean similarity uses successfully captured images. Latency covers provider generation; token totals come from provider usage metadata and are null when unavailable. Results, code and renders are saved under `eval/results/`. A compile rate below 90% exits unsuccessfully. The check does not certify generated-code safety or visual accessibility.

@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY, email text UNIQUE NOT NULL, password_hash text, google_id text UNIQUE, name text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS projects (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,title text NOT NULL,image_key text NOT NULL,image_width int NOT NULL,image_height int NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS generations (id text PRIMARY KEY,project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,version_no int NOT NULL,base_version_no int,instruction text NOT NULL DEFAULT '',options jsonb NOT NULL DEFAULT '{}',code text,status text NOT NULL CHECK(status IN ('streaming','succeeded','failed','canceled')),error_code text,model text NOT NULL,prompt_tokens int,completion_tokens int,latency_ms int,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(project_id,version_no));
+CREATE TABLE IF NOT EXISTS shares(id text PRIMARY KEY,project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,generation_id text NOT NULL REFERENCES generations(id) ON DELETE CASCADE,token text UNIQUE NOT NULL,view_count int NOT NULL DEFAULT 0,revoked_at timestamptz,created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS feedback(generation_id text NOT NULL REFERENCES generations(id) ON DELETE CASCADE,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,rating smallint NOT NULL CHECK(rating IN(-1,1)),comment text,PRIMARY KEY(generation_id,user_id));
+CREATE TABLE IF NOT EXISTS reports(id text PRIMARY KEY,share_id text NOT NULL REFERENCES shares(id) ON DELETE CASCADE,reason text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS sessions(sid text PRIMARY KEY,sess jsonb NOT NULL,expire timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS quota_lock(id int PRIMARY KEY);
+INSERT INTO quota_lock(id) VALUES(1) ON CONFLICT DO NOTHING;
+CREATE INDEX IF NOT EXISTS projects_owner ON projects(user_id,updated_at DESC);
+CREATE INDEX IF NOT EXISTS generations_usage ON generations(user_id,created_at);

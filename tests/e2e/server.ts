@@ -9,6 +9,7 @@ Object.assign(process.env, {
   WEB_ORIGIN: "http://127.0.0.1:5183",
   DATA_DIR: directory,
   LLM_PROVIDER: "fake",
+  LLM_API_KEY: "",
   SESSION_SECRET: randomUUID() + randomUUID(),
   STORAGE_BUCKET: "",
 });

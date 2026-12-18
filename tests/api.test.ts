@@ -49,6 +49,7 @@ describe("Project and generation API (real PostgreSQL)", () => {
     process.env.NODE_ENV = "test";
     process.env.SESSION_SECRET = randomUUID() + randomUUID();
     process.env.LLM_PROVIDER = "fake";
+    process.env.LLM_API_KEY = "";
     process.env.STORAGE_BUCKET = "";
     process.env.FREE_DAILY_LIMIT = "4";
     process.env.GLOBAL_DAILY_GENERATION_CAP = "1000";
@@ -135,6 +136,71 @@ describe("Project and generation API (real PostgreSQL)", () => {
     const cookie = response.headers["set-cookie"][0].split(";")[0];
     return { id: response.body.id as string, cookie };
   }
+  it("saves the validated source files and analysis across immutable restores", async () => {
+    const user = await account();
+    const p = await project(user.cookie);
+    const provider = await import("../apps/api/src/llm");
+    const code = "export default function App(){return <main>Card</main>}";
+    const files = { "App.jsx": code };
+    const analysis = {
+      colors: ["#123456"],
+      fonts: ["Georgia"],
+      layoutTree: [],
+      sections: [],
+      spacingScale: [],
+      radii: [],
+      shadows: [],
+      icons: [],
+      copy: [],
+      interactiveElements: [],
+      breakpoints: [],
+    };
+    const spy = vi
+      .spyOn(provider, "generate")
+      .mockImplementationOnce(async function* () {
+        yield { type: "stage" as const, text: "Checking layout" };
+        yield {
+          type: "usage" as const,
+          promptTokens: 100,
+          completionTokens: 200,
+        };
+        yield { type: "artifact" as const, files, analysis, score: 0.81 };
+        yield { type: "delta" as const, text: code };
+      });
+    try {
+      const result = await request(app)
+        .post(`/api/projects/${p.id}/generations`)
+        .set("Cookie", user.cookie)
+        .send({ options: { fidelity: "high" } })
+        .expect(200);
+      expect(frames(result.text).some((f) => f.event === "stage")).toBe(true);
+      await request(app)
+        .post(`/api/projects/${p.id}/restore`)
+        .set("Cookie", user.cookie)
+        .send({ versionNo: 1 })
+        .expect(200);
+      const { versions } = (
+        await request(app)
+          .get(`/api/projects/${p.id}`)
+          .set("Cookie", user.cookie)
+      ).body;
+      expect(versions).toHaveLength(2);
+      for (const v of versions)
+        expect(v).toMatchObject({
+          files,
+          analysis,
+          visual_score: 0.81,
+          options: { fidelity: "high" },
+        });
+      expect(versions[1]).toMatchObject({
+        prompt_tokens: 100,
+        completion_tokens: 200,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("rejects cross-user access to every resource-scoped route", async () => {
     const owner = await account(),
       stranger = await account(),

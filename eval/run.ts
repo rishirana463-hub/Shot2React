@@ -15,9 +15,10 @@ if (!["gemini", "fake"].includes(values.provider!))
   throw new Error("Supported providers: gemini, fake");
 if (values.prompt !== "v1")
   throw new Error("Only checked-in prompt v1 is available.");
+if (values.provider === "fake") process.env.LLM_API_KEY = "";
 process.env.LLM_PROVIDER = values.provider!;
 const { config } = await import("../apps/api/src/config");
-const { generate, systemPrompt } = await import("../apps/api/src/llm");
+const { generateBaseline: generate, systemPrompt } = await import("../apps/api/src/llm");
 const { validateCode } = await import("../apps/api/src/validator");
 const cases = JSON.parse(
   await readFile(new URL("./cases.json", import.meta.url), "utf8"),
@@ -55,7 +56,7 @@ try {
         signal: AbortSignal.timeout(90000),
       })) {
         if (event.type === "delta") raw += event.text;
-        else {
+        else if (event.type === "usage") {
           result.promptTokens = event.promptTokens;
           result.completionTokens = event.completionTokens;
         }

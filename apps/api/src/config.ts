@@ -15,9 +15,19 @@ const schema = z.object({
   WEB_ORIGIN: z.string().url().default("http://127.0.0.1:5173"),
   DATABASE_URL: z.string().optional(),
   SESSION_SECRET: z.string().min(32).optional(),
-  LLM_PROVIDER: z.enum(["fake", "gemini"]).default("fake"),
-  LLM_MODEL: z.string().default("gemini-2.5-flash"),
-  LLM_API_KEY: z.string().optional(),
+  LLM_PROVIDER: z.enum(["fake", "gemini"]).optional(),
+  LLM_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),
+  LLM_API_KEY: z.string().trim().optional(),
+  LLM_INPUT_USD_PER_MILLION: z.coerce
+    .number()
+    .finite()
+    .nonnegative()
+    .optional(),
+  LLM_OUTPUT_USD_PER_MILLION: z.coerce
+    .number()
+    .finite()
+    .nonnegative()
+    .optional(),
   FREE_DAILY_LIMIT: z.coerce.number().int().positive().default(10),
   GLOBAL_DAILY_GENERATION_CAP: z.coerce.number().int().positive().default(1000),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -28,9 +38,35 @@ const schema = z.object({
   STORAGE_ACCESS_KEY_ID: z.string().optional(),
   STORAGE_SECRET_ACCESS_KEY: z.string().optional(),
 });
-export const config = schema.parse(process.env);
-if (config.LLM_PROVIDER === "gemini" && !config.LLM_API_KEY)
-  throw new Error("LLM_API_KEY is required for Gemini.");
+export function resolveProvider(provider?: "fake" | "gemini", key?: string) {
+  if (key?.trim()) return "gemini";
+  if (provider === "gemini")
+    throw new Error("LLM_API_KEY is required for Gemini.");
+  return "fake";
+}
+const settings = schema.parse(process.env);
+export const config = {
+  ...settings,
+  LLM_PROVIDER: resolveProvider(settings.LLM_PROVIDER, settings.LLM_API_KEY),
+};
+export function generationCost(
+  input: number,
+  output: number,
+  inputRate?: number,
+  outputRate?: number,
+) {
+  if (inputRate === undefined || outputRate === undefined) return null;
+  return (input * inputRate + output * outputRate) / 1_000_000;
+}
+export function estimatedCost(input: number, output: number) {
+  const standard = config.LLM_MODEL === "gemini-3.5-flash-lite";
+  return generationCost(
+    input,
+    output,
+    config.LLM_INPUT_USD_PER_MILLION ?? (standard ? 0.3 : undefined),
+    config.LLM_OUTPUT_USD_PER_MILLION ?? (standard ? 2.5 : undefined),
+  );
+}
 if (
   config.NODE_ENV === "production" &&
   (!config.SESSION_SECRET ||

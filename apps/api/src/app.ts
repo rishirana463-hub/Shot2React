@@ -20,11 +20,11 @@ import {
   generationSchema,
   MAX_UPLOAD_BYTES,
 } from "@shot2react/shared";
-import { config, dataDir, root } from "./config.js";
+import { config, dataDir, root, estimatedCost } from "./config.js";
 import { PgSessionStore, type Database } from "./db.js";
 import { ApiError, owned, reserve, usage } from "./services.js";
 import { putImage, getImage, deleteImage } from "./storage.js";
-import { generate } from "./llm.js";
+import { generate, type GenerationEvent } from "./llm.js";
 import { validateCode } from "./validator.js";
 import { listProjects } from "./projects.js";
 import { deleteAccount, drainStorageDeletions } from "./deletion.js";
@@ -577,7 +577,7 @@ export async function createApp(db: Database) {
         );
         const v = old.rows[0];
         await tx.query(
-          "INSERT INTO generations(id,project_id,user_id,version_no,base_version_no,instruction,options,code,status,model) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'succeeded','restore')",
+          "INSERT INTO generations(id,project_id,user_id,version_no,base_version_no,instruction,options,code,status,model,files,analysis,visual_score) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'succeeded','restore',$9,$10,$11)",
           [
             randomUUID(),
             req.params.id!,
@@ -587,6 +587,9 @@ export async function createApp(db: Database) {
             `Restored version ${versionNo}`,
             JSON.stringify(v.options),
             v.code,
+            v.files,
+            v.analysis,
+            v.visual_score,
           ],
         );
         await tx.query("UPDATE projects SET updated_at=now() WHERE id=$1", [
@@ -616,13 +619,13 @@ export async function createApp(db: Database) {
       const timeout = setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, 60000);
+      }, 240_000);
       const resetWatchdog = () => {
         clearTimeout(watchdog);
         watchdog = setTimeout(() => {
           timedOut = true;
           controller.abort();
-        }, 20000);
+        }, 90_000);
       };
       resetWatchdog();
       res.set({
@@ -643,56 +646,62 @@ export async function createApp(db: Database) {
         if (!completed) controller.abort();
       });
       send("start", { versionNo: reserved.versionNo });
+      let promptTokens: number | null = null;
+      let completionTokens: number | null = null;
+      const cost = () =>
+        promptTokens === null || completionTokens === null
+          ? null
+          : estimatedCost(promptTokens, completionTokens);
       try {
         const image = await getImage(reserved.project.image_key);
-        let code = "",
-          promptTokens = 0,
-          completionTokens = 0;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          let raw = "";
-          send("reset", {});
-          for await (const event of generate({
-            image,
-            instruction: input.instruction,
-            currentCode: reserved.base?.code,
-            options: input.options,
-            signal: controller.signal,
-          })) {
-            resetWatchdog();
-            if (event.type === "delta") {
+        let raw = "";
+        let artifact:
+          Extract<GenerationEvent, { type: "artifact" }> | undefined;
+        send("reset", {});
+        for await (const event of generate({
+          image,
+          instruction: input.instruction,
+          currentCode: reserved.base?.code,
+          currentFiles: reserved.base?.files,
+          options: input.options,
+          signal: controller.signal,
+        })) {
+          resetWatchdog();
+          switch (event.type) {
+            case "delta":
               raw += event.text;
               if (Buffer.byteLength(raw) > 120 * 1024)
                 throw new Error("Generated component is too large.");
               send("delta", { text: event.text });
-            } else {
+              break;
+            case "stage":
+              send("stage", { text: event.text });
+              break;
+            case "usage":
               promptTokens = event.promptTokens;
               completionTokens = event.completionTokens;
-            }
-          }
-          try {
-            code = validateCode(raw);
-            break;
-          } catch (e) {
-            if (attempt) throw e;
-            input.instruction = (
-              input.instruction +
-              "\nRepair the previous invalid result: " +
-              (e as Error).message +
-              "\nReturn a complete safe component."
-            ).slice(-2000);
+              break;
+            case "artifact":
+              artifact = event;
+              break;
           }
         }
+        const code = validateCode(raw);
         controller.signal.throwIfAborted();
         await db.transaction(async (tx) => {
           controller.signal.throwIfAborted();
           const saved = await tx.query(
-            "UPDATE generations SET code=$1,status='succeeded',prompt_tokens=$2,completion_tokens=$3,latency_ms=$4 WHERE id=$5 AND status='streaming' RETURNING id",
+            "UPDATE generations SET code=$1,status='succeeded',prompt_tokens=$2,completion_tokens=$3,latency_ms=$4,files=$6,analysis=$7,visual_score=$8,estimated_usd=$9 WHERE id=$5 AND status='streaming' RETURNING id",
             [
               code,
               promptTokens,
               completionTokens,
               Date.now() - started,
               reserved.id,
+              artifact?.files ?? null,
+              artifact?.analysis ?? null,
+              artifact?.score ?? null,
+              cost(),
             ],
           );
           if (!saved.rows.length)
@@ -711,12 +720,15 @@ export async function createApp(db: Database) {
             "Generation failed",
           );
         await db.query(
-          "UPDATE generations SET status=$1,error_code=$2 WHERE id=$3 AND status=$4",
+          "UPDATE generations SET status=$1,error_code=$2,prompt_tokens=$5,completion_tokens=$6,estimated_usd=$7 WHERE id=$3 AND status=$4",
           [
             canceled ? "canceled" : "failed",
             timedOut ? "TIMEOUT" : canceled ? "CANCELED" : "GENERATION_FAILED",
             reserved.id,
             "streaming",
+            promptTokens,
+            completionTokens,
+            cost(),
           ],
         );
         send("error", {
@@ -728,6 +740,17 @@ export async function createApp(db: Database) {
               : "Generation could not complete. Please retry. No credit used.",
         });
       } finally {
+        req.log.info(
+          {
+            generationId: reserved.id,
+            promptTokens,
+            completionTokens,
+            estimatedUsd: cost(),
+            completed,
+            durationMs: Date.now() - started,
+          },
+          "Generation usage",
+        );
         clearTimeout(timeout);
         clearTimeout(watchdog!);
         clearInterval(heartbeat);

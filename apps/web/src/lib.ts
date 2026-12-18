@@ -96,7 +96,10 @@ export function buildProjectZip(version: Version, title: string) {
     "src/index.css",
     "@tailwind base;\n@tailwind components;\n@tailwind utilities;",
   );
-  zip.file(`src/App.${ext}`, version.code);
+  const files = version.files ?? { [`App.${ext}`]: version.code };
+  for (const [name, source] of Object.entries(files)) {
+    zip.file("src/" + name, source);
+  }
   zip.file(
     `src/main.${ext}`,
     `import React from 'react';\nimport {createRoot} from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')${ts ? "!" : ""}).render(<React.StrictMode><App/></React.StrictMode>);`,

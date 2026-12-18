@@ -68,6 +68,8 @@ export function Workspace() {
     ),
     [streaming, setStreaming] = useState(false),
     [stream, setStream] = useState(""),
+    [stage, setStage] = useState(""),
+    [sourcePath, setSourcePath] = useState(""),
     [error, setError] = useState(""),
     [previewFailure, setPreviewFailure] = useState<{
       versionId: string;
@@ -90,6 +92,14 @@ export function Workspace() {
   const versions = project?.versions || [],
     version = versions.find((v) => v.version_no === selected) || versions[0];
   const atLimit = !!usage && usage.used >= usage.limit;
+  const sources = version?.files;
+  const activePath =
+    sources && Object.hasOwn(sources, sourcePath)
+      ? sourcePath
+      : version?.options.typescript
+        ? "App.tsx"
+        : "App.jsx";
+  const source = sources?.[activePath] ?? version?.code;
   useEffect(() => {
     if (version) setOptions(version.options);
   }, [version?.id]);
@@ -110,6 +120,8 @@ export function Workspace() {
     if (abort.current || streaming || atLimit) return;
     setError("");
     setStream("");
+    setStage("Starting generation…");
+    setSourcePath("");
     setStreaming(true);
     setTab("code");
     const controller = new AbortController();
@@ -147,6 +159,7 @@ export function Workspace() {
           if (event.event === "start")
             void client.invalidateQueries({ queryKey: ["me"] });
           if (event.event === "reset") setStream("");
+          if (event.event === "stage") setStage(event.data.text);
           if (event.event === "delta") setStream((s) => s + event.data.text);
           if (event.event === "error") throw new Error(event.data.message);
           if (event.event === "done") {
@@ -160,13 +173,13 @@ export function Workspace() {
       }
       if (!done)
         throw new Error(
-          "The stream ended early. No credit was used. Please retry.",
+          "The stream ended early. Check your versions and usage before retrying.",
         );
       await reload();
       notify("A new version, saved to your library.");
     } catch (e) {
       if (controller.signal.aborted) {
-        notify("Generation canceled. No credit used.");
+        notify("Generation stopped. Refreshing your versions and usage.");
       } else setError((e as Error).message);
       await reload();
     } finally {
@@ -430,6 +443,25 @@ export function Workspace() {
                 Responsive
               </label>
             </div>
+            {config?.provider === "gemini" && (
+              <div className="composer-options">
+                <label htmlFor="fidelity">Generation mode</label>
+                <select
+                  id="fidelity"
+                  disabled={streaming}
+                  value={options.fidelity ?? "fast"}
+                  onChange={(e) =>
+                    setOptions({
+                      ...options,
+                      fidelity: e.target.value === "high" ? "high" : "fast",
+                    })
+                  }
+                >
+                  <option value="fast">Fast</option>
+                  <option value="high">High fidelity</option>
+                </select>
+              </div>
+            )}
             <ErrorMessage error={error} />
             {atLimit && (
               <div className="error-message">
@@ -440,7 +472,7 @@ export function Workspace() {
             <div className="composer-bottom">
               <span>
                 {config?.provider === "fake"
-                  ? "Sample generator"
+                  ? "Sample mode"
                   : "Powered by Gemini"}{" "}
                 <span>·</span> {usage ? usage.limit - usage.used : 10} left
               </span>
@@ -565,8 +597,8 @@ export function Workspace() {
                   aria-label="Copy code"
                   disabled={!version || streaming}
                   onClick={() =>
-                    copy(version!.code)
-                      .then(() => notify("Component code copied."))
+                    copy(source!)
+                      .then(() => notify("Source copied."))
                       .catch(() =>
                         notify(
                           "Clipboard unavailable. Select the code to copy it.",
@@ -584,7 +616,7 @@ export function Workspace() {
               <span className="spark-orbit">
                 <Sparkles size={28} />
               </span>
-              <h2>A little magic in the making.</h2>
+              <h2>{stage}</h2>
               <p>
                 Your component is taking shape. Switch to Code to follow along.
               </p>
@@ -599,10 +631,24 @@ export function Workspace() {
             <div className="code-panel">
               <div className="code-file">
                 <Code2 size={14} />
-                {options.typescript ? "App.tsx" : "App.jsx"}
+                {sources && !streaming ? (
+                  <select
+                    aria-label="Source file"
+                    value={activePath}
+                    onChange={(e) => setSourcePath(e.target.value)}
+                  >
+                    {Object.keys(sources).map((file) => (
+                      <option key={file}>{file}</option>
+                    ))}
+                  </select>
+                ) : options.typescript ? (
+                  "App.tsx"
+                ) : (
+                  "App.jsx"
+                )}
                 <span>
                   {streaming
-                    ? "● Generating…"
+                    ? stage
                     : version
                       ? "Read-only source"
                       : "Your code will appear here"}
@@ -616,8 +662,8 @@ export function Workspace() {
                 aria-label="Component source code"
               >
                 {streaming
-                  ? stream
-                  : version?.code ||
+                  ? stream || stage
+                  : source ||
                     "// Your next idea starts with a screenshot.\n// Click Generate to create your first component."}
                 {streaming && <span className="code-cursor">▍</span>}
               </pre>

@@ -200,12 +200,14 @@ describe("FR-11 Fix with AI", () => {
     vi.stubGlobal("fetch", fetchMock);
     mountWorkspace(project);
     await screen.findByText("Isolated preview fixture");
+    await waitFor(() => expect(sandbox.listeners.size).toBe(1));
     expect(screen.queryByRole("button", { name: "Fix with AI" })).toBeNull();
     emit(runtimeError);
     await screen.findByRole("button", { name: "Fix with AI" });
     fireEvent.click(screen.getByRole("button", { name: /Version 1/ }));
     expect(screen.queryByRole("button", { name: "Fix with AI" })).toBeNull();
     await screen.findByText("Isolated preview fixture");
+    await waitFor(() => expect(sandbox.listeners.size).toBe(1));
     emit(runtimeError);
     // Changing composer options must not change the target version's language during repair.
     fireEvent.change(screen.getByLabelText("Output format"), {

@@ -1745,7 +1745,6 @@ a {
   background: transparent;
   color: #4e6457;
   font: 10px var(--mono);
-  outline: 0;
 }
 .composer-options label {
   font: 10px var(--mono);
@@ -1910,8 +1909,18 @@ a {
 }
 .code-file span {
   margin-left: auto;
-  color: #90a497;
-  font-size: 9px;
+  color: #b3c3b6;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.code-file select {
+  max-width: 60%;
+  background: #20322b;
+  color: #e7f0e4;
+  font: 12px var(--mono);
+  border: 1px solid #64796e;
+  border-radius: 4px;
+  padding: 5px;
 }
 .source-code {
   flex: 1;

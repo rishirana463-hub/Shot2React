@@ -1,0 +1,69 @@
+import { fork } from "node:child_process";
+import sharp from "sharp";
+import { compareVisual, type Layout } from "./renderer/compare.js";
+
+type Render = { screenshot: Buffer; layout: Layout };
+
+function capture(
+  code: string,
+  width: number,
+  height: number,
+  signal: AbortSignal,
+) {
+  // Don't inherit the API's database, provider, storage or session credentials.
+  const env: NodeJS.ProcessEnv = { NODE_ENV: "production" };
+  for (const key of [
+    "SystemRoot",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "LOCALAPPDATA",
+    "HOME",
+    "PLAYWRIGHT_BROWSERS_PATH",
+  ])
+    if (process.env[key]) env[key] = process.env[key];
+  return new Promise<Render>((resolve, reject) => {
+    const worker = fork(new URL("./renderer/worker.ts", import.meta.url), {
+      execArgv: ["--import", "tsx", "--max-old-space-size=256"],
+      serialization: "advanced",
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      env,
+    });
+    const cancel = () => {
+      reject(signal.reason);
+      if (worker.connected) worker.disconnect();
+      // Allow Playwright to close Chrome first. Also bound a stuck compiler.
+      setTimeout(() => worker.kill("SIGKILL"), 1500).unref();
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    worker.once("message", (result: Render | { error: string }) => {
+      if ("error" in result) reject(new Error(result.error));
+      else resolve(result);
+    });
+    worker.once("error", reject);
+    worker.once("exit", () => {
+      signal.removeEventListener("abort", cancel);
+      reject(new Error("Visual renderer exited without completing."));
+    });
+    worker.send({ code, width, height });
+  });
+}
+
+export async function scoreVisual(
+  image: Buffer,
+  code: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const { width, height } = await sharp(image, {
+    limitInputPixels: 4_194_304,
+  }).metadata();
+  if (width > 2048 || height > 2048)
+    throw new Error("Screenshot dimensions exceed the visual renderer limit.");
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+  deadline.throwIfAborted();
+  const { screenshot, layout } = await capture(code, width, height, deadline);
+  const result = await compareVisual(image, screenshot, layout);
+  deadline.throwIfAborted();
+  return result;
+}

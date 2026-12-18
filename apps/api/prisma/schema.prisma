@@ -43,6 +43,10 @@ model generations {
   instruction       String     @default("")
   options           Json       @default("{}")
   code              String?
+  files             Json?
+  analysis          Json?
+  visual_score      Float?
+  estimated_usd     Float?
   status            String
   error_code        String?
   model             String

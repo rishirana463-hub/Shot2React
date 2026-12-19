@@ -1144,6 +1144,27 @@ describe("Project and generation API (real PostgreSQL)", () => {
       ).size,
     ).toBe(32);
     expect(second.body.nextCursor).toBeNull();
+    const alphabetical = await request(app)
+      .get("/api/projects")
+      .query({ sort: "name" })
+      .set("Cookie", user.cookie)
+      .expect(200);
+    const more = await request(app)
+      .get("/api/projects")
+      .query({ sort: "name", cursor: alphabetical.body.nextCursor })
+      .set("Cookie", user.cookie)
+      .expect(200);
+    expect(alphabetical.body.projects[0].title).toBe("100%_done");
+    expect(
+      new Set(
+        [...alphabetical.body.projects, ...more.body.projects].map((p) => p.id),
+      ).size,
+    ).toBe(32);
+    await request(app)
+      .get("/api/projects")
+      .query({ sort: "name", cursor: first.body.nextCursor })
+      .set("Cookie", user.cookie)
+      .expect(400);
     expect(
       (
         await request(app)

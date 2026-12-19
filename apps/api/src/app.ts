@@ -498,6 +498,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         req.session.userId!,
         req.query.q,
         req.query.cursor,
+        req.query.sort,
       );
       res.json({
         ...page,

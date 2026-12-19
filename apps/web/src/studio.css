@@ -74,3 +74,17 @@ body,.app-shell{display:block;background:var(--paper);color:var(--ink)}
 @media(max-width:880px){.hero{display:block;padding:20px 0 50px}.hero h1{max-width:640px;font-size:clamp(44px,9vw,68px)}.hero p{max-width:560px}.hero .demo{margin:36px auto 0;max-width:650px}.auth-layout{display:flex;flex-direction:column-reverse}.auth-intro,.auth-card{width:100%;max-width:490px}.rail{min-height:62px;padding:0 16px}.rail nav,.commands kbd{display:none}.guide>div{grid-template-columns:1fr}.rail .wordmark{font-size:19px}.rail .button{padding:9px;font-size:13px}.rail .icon-button,.commands{min-width:32px;height:36px;justify-content:center;padding:4px}.commands{border:0;background:none}}
 @media(max-width:540px){.rail{gap:4px;padding:0 10px;font-size:13px}.rail-end{gap:5px}.rail .brand-mark{width:28px;height:28px}.rail .button[aria-label="New project"] span,.rail .button[aria-label="Get started"] svg{display:none}.hero h1{font-size:clamp(42px,11.8vw,58px)}.transport button{font-size:3cqw}.modal{padding:18px}.provider-note{font-size:11px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+.library-toolbar{gap:12px;flex-wrap:wrap}
+.library-toolbar .search-box{margin-left:auto;border-radius:8px;min-height:42px}
+.library-toolbar .sorter{height:42px}
+.project-image{aspect-ratio:1.6;height:auto;background:var(--wash);padding:6% 6% 0}
+.project-image img{object-position:top;border-radius:8px 8px 0 0;box-shadow:var(--lift)}
+.project-card:focus-within .project-open{opacity:1;transform:none}
+.project-card:hover{box-shadow:var(--lift);transform:translateY(-3px)}
+.project-info{padding:18px}
+.project-info h3{font-size:19px}
+.project-info p{font:13px "DM Sans"}
+.library-empty{background:var(--panel);border:1px dashed var(--line);border-radius:20px;padding:24px}
+.loading-state{flex-direction:column}
+.error-message{border-left:4px solid #b34435}
+@media(max-width:720px){.library-toolbar .search-box{order:3;width:100%}.search-box input{flex:1;min-width:0}.library-empty{padding:8px}.library-toolbar .sorter{margin-left:auto}}

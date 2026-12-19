@@ -175,6 +175,7 @@ export function Library() {
   const { notify } = useApp();
   const client = useQueryClient();
   const [search, setSearch] = useState(""),
+    [sort, setSort] = useState("recent"),
     [dialog, setDialog] = useState<{
       project: Project;
       action: "rename" | "delete";
@@ -186,10 +187,11 @@ export function Library() {
     ProjectPage,
     Error,
     InfiniteData<ProjectPage>,
-    [string, string],
+    [string, string, string?],
     string | null
   >({
-    queryKey: ["projects", search],
+    queryKey:
+      sort === "recent" ? ["projects", search] : ["projects", search, sort],
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     refetchOnWindowFocus: true,
@@ -198,6 +200,7 @@ export function Library() {
       api<{ projects: Project[]; nextCursor: string | null }>(
         "/projects?q=" +
           encodeURIComponent(search) +
+          (sort === "name" ? "&sort=name" : "") +
           (pageParam ? "&cursor=" + encodeURIComponent(pageParam) : ""),
       ),
   });
@@ -233,9 +236,8 @@ export function Library() {
   return (
     <Shell title="My library">
       <PageHeading
-        eyebrow="YOUR IDEAS, ALL TOGETHER"
-        title="The things you’re making."
-        description="Every screenshot, every iteration. A little collection of possibility."
+        title="Project library"
+        description="Open a project or drop a screenshot to start a new one."
         action={
           <Link className="button primary" to="/app/new">
             <Plus size={16} /> New project
@@ -260,8 +262,16 @@ export function Library() {
               setSearch(e.target.value);
             }}
           />
-          <kbd>⌕</kbd>
         </label>
+        <select
+          className="sorter"
+          aria-label="Sort projects"
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+        >
+          <option value="recent">Last updated</option>
+          <option value="name">Name A–Z</option>
+        </select>
       </div>
       {query.isLoading ? (
         <div className="project-grid project-loading" role="status">
@@ -291,7 +301,7 @@ export function Library() {
             description={
               search
                 ? "Try another name or create something new."
-                : "Drop screenshots anywhere or try the sample in a new project. Choose Generate in the workspace, then describe a change or export your code."
+                : "Upload a screenshot to generate your first React project."
             }
           >
             {search ? (

@@ -22,6 +22,19 @@ body {
   margin: 0;
   background: #f5f7f3;
 }
+.toast {
+  position: fixed;
+  inset: auto 20px max(20px, env(safe-area-inset-bottom)) auto;
+  z-index: 50;
+  max-width: min(380px, calc(100vw - 40px));
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: var(--green);
+  color: white;
+  font-size: 14px;
+  box-shadow: 0 5px 24px #192e2229;
+  pointer-events: none;
+}
 button,
 input,
 textarea,
@@ -2431,6 +2444,15 @@ a {
 }
 .preview-scroll {
   justify-content: flex-start;
+}
+@media (max-width: 600px) {
+  .preview-scroll {
+    padding-inline: 0;
+  }
+  .composer textarea,
+  .composer-options select {
+    font-size: 16px;
+  }
 }
 .preview-device {
   margin-inline: auto;

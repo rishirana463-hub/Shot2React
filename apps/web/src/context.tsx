@@ -2,13 +2,17 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
+  type MutableRefObject,
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User, Usage } from "@shot2react/shared";
 import { api, HttpError } from "./lib";
+type PendingDrop = { owner: string; files: File[] };
 type Context = {
+  pendingDrop: MutableRefObject<PendingDrop | null>;
   user?: User;
   usage?: Usage;
   loading: boolean;
@@ -19,6 +23,8 @@ type Context = {
 };
 const AppContext = createContext<Context>(null!);
 export function AppProvider({ children }: { children: ReactNode }) {
+  // Keep private files out of history.state and release them on route handoff.
+  const pendingDrop = useRef<PendingDrop | null>(null);
   const client = useQueryClient();
   const [toast, setToast] = useState("");
   const me = useQuery<{ user: User; usage: Usage }>({
@@ -53,6 +59,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <AppContext.Provider
       value={{
+        pendingDrop,
         user: me.data?.user,
         usage: me.data?.usage,
         loading: me.isLoading,

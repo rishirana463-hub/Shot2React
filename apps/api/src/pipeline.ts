@@ -153,14 +153,26 @@ export async function* generateProject(
         {},
         6000,
       );
+  const scoped =
+    input.regionImage &&
+    input.currentFiles &&
+    Object.keys(input.currentFiles).length >= 2;
   const decomposition = yield* ask(
     "Planning components",
     plan,
-    "Plan the smallest coherent set of reusable source modules, their responsibilities and imports.",
+    scoped
+      ? "The final image is the selected region. Identify only the smallest existing source module that owns that region and return its exact path. Preserve all other files."
+      : "Plan the smallest coherent set of reusable source modules, their responsibilities and imports.",
     { task, analysis, current },
     3000,
-    false,
+    !!scoped,
   );
+  const target = scoped ? decomposition.components[0].path : undefined;
+  if (
+    target &&
+    (!input.currentFiles || !Object.hasOwn(input.currentFiles, target))
+  )
+    throw new Error("The selected region could not be matched to a component.");
 
   let repairs = 0;
   async function* check(
@@ -175,6 +187,14 @@ export async function* generateProject(
         );
         if (Object.keys(files).length !== draft.files.length)
           throw new Error("Duplicate file path.");
+        if (target && input.currentFiles) {
+          if (!Object.hasOwn(files, target))
+            throw new Error("Return the edited module at " + target);
+          return await checkFiles(
+            { ...input.currentFiles, [target]: files[target] },
+            options.typescript,
+          );
+        }
         if (draft.files.length < 2)
           throw new Error(
             "Extract a reusable component from App into components/.",

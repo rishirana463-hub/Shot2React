@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Version } from "@shot2react/shared";
+import { Workspace } from "../apps/web/src/workspace";
+
+// jsdom has no native dialog methods.
+HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+};
+let provider = "gemini";
+vi.mock("../apps/web/src/context", () => ({
+  useApp: () => ({
+    config: { provider },
+    refresh: async () => {},
+    notify: vi.fn(),
+  }),
+}));
+vi.mock("../apps/web/src/preview", () => ({
+  default: ({ code }: { code: string }) => <output>{code}</output>,
+}));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function openWorkspace(mode = "gemini") {
+  provider = mode;
+  const versions: Version[] = [3, 2, 1].map((n) => ({
+    id: String(n),
+    version_no: n,
+    base_version_no: n === 1 ? null : 1,
+    code: "Component " + n,
+    options: { typescript: false, responsive: true },
+    status: "succeeded",
+    instruction: "Request " + n,
+    created_at: "2026-12-01",
+    analysis: { colors: ["#225544"], fonts: ["Inter"] },
+  }));
+  const writes: { url: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (options.method) {
+      writes.push({
+        url,
+        method: options.method,
+        body: JSON.parse(String(options.body)),
+      });
+      if (url.endsWith("/generations"))
+        return Response.json(
+          { error: { message: "Retry later" } },
+          { status: 503 },
+        );
+      return Response.json({ ok: true });
+    }
+    return Response.json({
+      id: "a",
+      title: "Fixture",
+      versions,
+      image_width: 400,
+      image_height: 200,
+      references: [{ width: 300, height: 600 }],
+    });
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/app/p/a"]}>
+        <Routes>
+          <Route path="/app/p/:projectId" element={<Workspace />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Component 3");
+  return writes;
+}
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+const change = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+it("sends a bounded keyboard-selected region of the active reference and keeps the prompt on failure", async () => {
+  const writes = await openWorkspace();
+  change("Output format", "tsx");
+  change("Reference screenshot", "1");
+  expect(
+    screen.getByRole("link", { name: /View original/ }).getAttribute("href"),
+  ).toMatch(/image\?index=1$/);
+  click("Select region");
+  change("Left (%)", "85");
+  change("Width (%)", "40");
+  expect(
+    screen.getByRole("button", { name: "Use region" }).hasAttribute("disabled"),
+  ).toBe(true);
+  change("Left (%)", "10");
+  change("Top (%)", "20");
+  change("Height (%)", "50");
+  click("Use region");
+  expect(screen.getByLabelText("Output format").hasAttribute("disabled")).toBe(
+    true,
+  );
+  click("Dark mode");
+  click("Refine");
+  await screen.findByText("Retry later");
+  expect(writes[0].body).toMatchObject({
+    baseVersionNo: 3,
+    options: { typescript: false },
+    region: { index: 1, x: 0.1, y: 0.2, width: 0.4, height: 0.5 },
+    instruction: "Dark mode",
+  });
+  expect(screen.getByDisplayValue("Dark mode")).toBeTruthy();
+  click("Clear region");
+  click("Refine");
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1].body).not.toHaveProperty("region");
+});
+
+it("regenerates with explicit token changes only", async () => {
+  const writes = await openWorkspace();
+  click("Design tokens");
+  expect(
+    screen.getByRole("button", { name: "Regenerate" }).hasAttribute("disabled"),
+  ).toBe(true);
+  change("Color 1", "#abcd");
+  change("Font 1", "Georgia");
+  click("Regenerate");
+  await screen.findByText("Retry later");
+  expect(writes[0].body).toMatchObject({
+    baseVersionNo: 3,
+    tokens: { colors: ["#abcd"], fonts: ["Georgia"] },
+  });
+  click("Refine");
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1].body).not.toHaveProperty("tokens");
+});
+
+it("keeps sample edits honest and undoes to the branch parent instead of the previous version number", async () => {
+  const writes = await openWorkspace("fake");
+  for (const name of ["Design tokens", "Select region"])
+    expect(screen.getByRole("button", { name }).hasAttribute("disabled")).toBe(
+      true,
+    );
+  fireEvent.click(screen.getByText("Chat history"));
+  const history = within(screen.getByRole("list", { name: "Edit history" }));
+  expect(history.queryByText("Request 2")).toBeNull();
+  expect(history.getByText("Request 1")).toBeTruthy();
+  click("Undo");
+  expect(writes[0]).toEqual({
+    url: "/api/projects/a/restore",
+    method: "POST",
+    body: { versionNo: 1 },
+  });
+});
+
+it("labels only the selected version and compares both sources and isolated previews", async () => {
+  const writes = await openWorkspace();
+  click("Name version");
+  change("Version name", "Homepage");
+  click("Save name");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes[0]).toEqual({
+    url: "/api/projects/a/generations/3",
+    method: "PATCH",
+    body: { name: "Homepage" },
+  });
+  click("Compare");
+  const dialog = within(screen.getByRole("dialog"));
+  expect(
+    dialog.getByRole("region", { name: "Version differences" }).textContent,
+  ).toContain("Component 1");
+  fireEvent.click(dialog.getByRole("button", { name: "Preview" }));
+  expect(await dialog.findByText("Component 1")).toBeTruthy();
+  expect(dialog.getByText("Component 3")).toBeTruthy();
+});

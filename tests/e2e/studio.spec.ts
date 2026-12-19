@@ -1,0 +1,113 @@
+import { test, expect } from "@playwright/test";
+import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
+
+test("a mobile creator uploads two states, names a version, compares and undoes on desktop", async ({
+  page,
+}, info) => {
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  page.on("response", (response) => {
+    if (
+      response.url().startsWith("http://127.0.0.1:5183/api/") &&
+      response.status() >= 400 &&
+      !response.url().endsWith("/api/me")
+    )
+      failures.push(
+        String(response.status()) + " " + new URL(response.url()).pathname,
+      );
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login/);
+  const register = await page.request.post("/api/auth/register", {
+    data: {
+      name: "Mobile creator",
+      email: "mobile-" + Date.now() + "@example.test",
+      password: "browser-test-password",
+    },
+  });
+  expect(register.status()).toBe(201);
+  await page.goto("/app");
+  await expect(
+    page.getByRole("link", { name: /New project/ }).first(),
+  ).toBeAttached();
+  await page.keyboard.press("Control+k");
+  await expect(page).toHaveURL(/\/app\/new/);
+  await page
+    .getByLabel("Screenshot file")
+    .setInputFiles(
+      ["mobile-shop", "mobile-profile"].map((id) =>
+        path.resolve("eval/screenshots/" + id + ".png"),
+      ),
+    );
+  await expect(page.getByLabel("Remove mobile-shop.png")).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath("mobile-upload.png"),
+    fullPage: true,
+  });
+  const fits = async () =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await fits();
+  await page
+    .getByRole("button", { name: "Create project", exact: true })
+    .click();
+  await page.getByLabel("Reference screenshot").selectOption("1");
+  await expect(page.getByAltText("Reference screenshot 2")).toBeVisible();
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  await expect(page.locator(".version-item")).toHaveCount(1, {
+    timeout: 15000,
+  });
+  await page.getByRole("button", { name: "Name version" }).click();
+  await page.getByLabel("Version name").fill("Shop");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await expect(page.locator(".version-item")).toContainText("Shop");
+  await expect(page.locator(".toast")).toHaveCSS("position", "fixed");
+  await expect(page.locator(".preview-device")).toHaveCSS("width", "375px");
+  await expect(
+    page
+      .frameLocator(".sp-preview iframe")
+      .getByRole("heading", { name: /Good things/ }),
+  ).toBeVisible({ timeout: 60000 });
+  await page.screenshot({
+    path: info.outputPath("mobile-workspace.png"),
+    fullPage: true,
+  });
+  await fits();
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await page.getByRole("button", { name: "Dark mode", exact: true }).click();
+  await page.getByRole("button", { name: "Refine", exact: true }).click();
+  await expect(page.locator(".version-item")).toHaveCount(2, {
+    timeout: 15000,
+  });
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(dialog.locator(".sp-preview iframe")).toHaveCount(2, {
+    timeout: 15000,
+  });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".version-item")).toHaveCount(3);
+  await page.getByRole("button", { name: "Code", exact: true }).click();
+  await page.screenshot({ path: info.outputPath("desktop-studio.png") });
+  await fits();
+  await page.getByRole("button", { name: /Export project/ }).click();
+  await expect(dialog).toContainText("Next.js");
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze()
+    ).violations.map((v) => v.id),
+  ).toEqual([]);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login/);
+  expect(failures).toEqual([]);
+});

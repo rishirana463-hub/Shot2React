@@ -23,6 +23,10 @@ export async function deleteAccount(db: Database, userId: string) {
   await db.transaction(async (tx) => {
     await tx.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
     await tx.query(
+      "INSERT INTO storage_deletions(image_key) SELECT i.image_key FROM project_images i JOIN projects p ON p.id=i.project_id WHERE p.user_id=$1 ON CONFLICT DO NOTHING",
+      [userId],
+    );
+    await tx.query(
       "INSERT INTO storage_deletions(image_key) SELECT image_key FROM projects WHERE user_id=$1 ON CONFLICT DO NOTHING",
       [userId],
     );

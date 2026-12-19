@@ -1,4 +1,4 @@
-import { useEffect, useRef, useId, type ReactNode } from "react";
+import { useEffect, useRef, useId, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Plus,
@@ -9,7 +9,6 @@ import {
   Settings,
   LogOut,
   ChevronRight,
-  Command,
   Code2,
   Leaf,
   ArrowRight,
@@ -20,6 +19,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useApp } from "./context";
 import { api, json } from "./lib";
 import { UsageMeter } from "./UsageMeter";
+import "./project-intake.css";
 export function Mark() {
   return (
     <span className="brand-mark">
@@ -31,16 +31,72 @@ export function Shell({
   children,
   title = "Overview",
   wide = false,
+  onFiles,
 }: {
   children: ReactNode;
   title?: string;
   wide?: boolean;
+  onFiles?: (files: File[]) => void;
 }) {
-  const { user, usage, config, notify } = useApp();
+  const { user, usage, config, notify, pendingDrop } = useApp();
   const nav = useNavigate(),
     client = useQueryClient();
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    const inDialog = () => document.querySelector("dialog[open]");
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.key.toLowerCase() !== "k" ||
+        inDialog()
+      )
+        return;
+      event.preventDefault();
+      if (!onFiles && !event.repeat) nav("/app/new");
+    }
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      if (!inDialog()) setDragging(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (!event.relatedTarget) setDragging(false);
+    };
+    const drop = (event: DragEvent) => {
+      setDragging(false);
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (!files.length || event.defaultPrevented) return;
+      event.preventDefault();
+      if (inDialog()) return;
+      if (onFiles) onFiles(files);
+      else {
+        pendingDrop.current = { owner: user.id, files };
+        nav("/app/new");
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("keydown", shortcut);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
+  }, [user, nav, pendingDrop, onFiles]);
   return (
     <div className="app-shell">
+      {dragging && (
+        <div role="status" className="screenshot-target">
+          {onFiles ? "Drop to add screenshots" : "Drop to start a new project"}
+        </div>
+      )}
       <aside className="sidebar">
         <Link to="/" className="brand">
           <Mark />
@@ -50,8 +106,17 @@ export function Shell({
           </span>
         </Link>
         <div className="workspace-label">YOUR CREATIVE SPACE</div>
-        <NavLink className="new-project-link" to="/app/new">
-          <Plus size={17} /> New project <span>⌘ K</span>
+        <NavLink
+          className="new-project-link"
+          to="/app/new"
+          aria-keyshortcuts={user ? "Meta+K Control+K" : undefined}
+        >
+          <Plus size={17} /> New project{" "}
+          {user && (
+            <span aria-hidden="true">
+              {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
+            </span>
+          )}
         </NavLink>
         <nav className="main-nav">
           <NavLink to="/" end>

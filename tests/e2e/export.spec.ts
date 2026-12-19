@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { buildProjectZip } from "../../apps/web/src/lib";
+import { buildProjectZip } from "../../apps/web/src/export-zip";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { generationSchema } from "@shot2react/shared";
 import { resolveProvider, generationCost } from "../apps/api/src/config";
-import { buildProjectZip } from "../apps/web/src/lib";
+import { buildProjectZip } from "../apps/web/src/export-zip";
 
 it("a configured key always selects Gemini, including old sample configurations", () => {
   expect(resolveProvider(undefined, "test")).toBe("gemini");

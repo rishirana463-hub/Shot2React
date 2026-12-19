@@ -1,4 +1,11 @@
-import { useState, useEffect, lazy, Suspense, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  lazy,
+  Suspense,
+  useRef,
+  useCallback,
+} from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useQuery,
@@ -528,9 +535,23 @@ export function Library() {
         </label>
       </div>
       {query.isLoading ? (
-        <Loading />
+        <div className="project-grid project-loading" role="status">
+          <span className="sr-only">Loading projects…</span>
+          <div />
+          <div />
+          <div />
+        </div>
       ) : query.error ? (
-        <ErrorMessage error={query.error.message} />
+        <>
+          <ErrorMessage error={query.error.message} />
+          <button
+            className="button"
+            onClick={() => void query.refetch()}
+            disabled={query.isFetching}
+          >
+            {query.isFetching ? "Retrying…" : "Try again"}
+          </button>
+        </>
       ) : !projects.length ? (
         <div className="library-empty">
           <Empty
@@ -541,12 +562,18 @@ export function Library() {
             description={
               search
                 ? "Try another name or create something new."
-                : "Your library is a blank canvas. Start with a screenshot and see where it takes you."
+                : "Drop screenshots anywhere or try the sample in a new project. Choose Generate in the workspace, then describe a change or export your code."
             }
           >
-            <Link className="button primary" to="/app/new">
-              <Plus size={16} /> Create your first project
-            </Link>
+            {search ? (
+              <button className="button" onClick={() => setSearch("")}>
+                Clear search
+              </button>
+            ) : (
+              <Link className="button primary" to="/app/new">
+                <Plus size={16} /> Create your first project
+              </Link>
+            )}
           </Empty>
           <div className="empty-studio">
             <StudioSample compact />
@@ -621,8 +648,8 @@ export function Library() {
         >
           {dialog.action === "delete" ? (
             <p>
-              “{dialog.project.title}”, its screenshot, all versions, and shared
-              links will be permanently deleted.
+              “{dialog.project.title}”, its screenshots, all versions, and
+              shared links will be permanently deleted.
             </p>
           ) : (
             <label>
@@ -658,57 +685,107 @@ export function Library() {
     </Shell>
   );
 }
-export function NewProject() {
-  const { config, notify } = useApp(),
-    nav = useNavigate(),
-    client = useQueryClient();
-  const [file, setFile] = useState<File | null>(null),
-    [preview, setPreview] = useState(""),
-    [error, setError] = useState(""),
-    [drag, setDrag] = useState(false),
-    [busy, setBusy] = useState(false),
-    [typescript, setTypescript] = useState(false),
-    [responsive, setResponsive] = useState(true),
-    [instruction, setInstruction] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  const select = (f: File) => {
-    const e = validateImage(f);
-    if (e) {
-      setError(e);
-      return;
-    }
-    setError("");
-    setFile(f);
-  };
+const maxScreenshots = 4;
+
+function ScreenshotPreview({
+  file,
+  primary = false,
+}: {
+  file: File;
+  primary?: boolean;
+}) {
+  const [preview, setPreview] = useState("");
   useEffect(() => {
-    if (!file) return;
     const url = URL.createObjectURL(file);
     setPreview(url);
     return () => URL.revokeObjectURL(url);
   }, [file]);
+  return preview ? (
+    <img src={preview} alt={primary ? "Your uploaded screenshot" : ""} />
+  ) : null;
+}
+export function NewProject() {
+  const { user, config, notify, pendingDrop } = useApp(),
+    nav = useNavigate(),
+    client = useQueryClient();
+  const [files, setFiles] = useState<File[]>([]),
+    [error, setError] = useState(""),
+    [operation, setOperation] = useState<"sample" | "create" | null>(null),
+    [typescript, setTypescript] = useState(false),
+    [responsive, setResponsive] = useState(true),
+    [instruction, setInstruction] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const busy = operation !== null;
+  const file = files[0];
+  const full = files.length === maxScreenshots;
+  const select = useCallback(
+    (batch: File[]) => {
+      if (busy || !batch.length) return;
+      if (files.length + batch.length > maxScreenshots) {
+        setError(
+          `Choose up to ${maxScreenshots} screenshots per project. Remove a screenshot to make room.`,
+        );
+        return;
+      }
+      for (const candidate of batch) {
+        const message = validateImage(candidate);
+        if (message) {
+          setError(candidate.name + " — " + message);
+          return;
+        }
+      }
+      setError("");
+      setFiles([...files, ...batch]);
+    },
+    [files, busy],
+  );
+  useEffect(() => {
+    const drop = pendingDrop.current;
+    pendingDrop.current = null;
+    if (drop && drop.owner === user?.id) select(drop.files);
+  }, [pendingDrop, select, user?.id]);
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
-      const f = Array.from(e.clipboardData?.files || [])[0];
-      if (f) {
+      const batch = Array.from(e.clipboardData?.files || []);
+      if (batch.length) {
         e.preventDefault();
-        select(f);
+        select(batch);
       }
     };
     window.addEventListener("paste", paste);
     return () => window.removeEventListener("paste", paste);
-  }, []);
+  }, [select]);
+  async function addSample() {
+    setOperation("sample");
+    try {
+      const sample = await sampleImage();
+      select([sample]);
+      notify("Sample screenshot added.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOperation(null);
+    }
+  }
   async function create() {
     if (!file || busy) return;
-    setBusy(true);
+    setOperation("create");
     setError("");
     try {
       const form = new FormData();
-      form.append("image", file);
+      for (const screenshot of files) form.append("image", screenshot);
       form.append(
         "title",
-        file.name.replace(/\.[^.]+$/, "").replace(/[-_]/g, " "),
+        file.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[-_]/g, " ")
+          .trim()
+          .slice(0, 100) || "Untitled project",
       );
-      const p = await api("/projects", { method: "POST", body: form });
+      const p = await api<{ id: string }>("/projects", {
+        method: "POST",
+        body: form,
+      });
       await client.invalidateQueries({ queryKey: ["projects"] });
       nav("/app/p/" + p.id, {
         state: { instruction, options: { typescript, responsive } },
@@ -716,58 +793,55 @@ export function NewProject() {
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
   return (
-    <Shell title="New project">
+    <Shell title="New project" onFiles={select}>
       <PageHeading
         eyebrow="LET’S MAKE SOMETHING"
         title="It starts with a screenshot."
-        description="Drop in your inspiration. We’ll help you turn it into something real."
+        description="Add up to four related pages or states. The first screenshot is the primary view."
       />
       <div className="upload-layout">
         <section className="upload-card">
           <div className="card-heading">
             <span>
-              <span className="number-chip">1</span> Add your screenshot
+              <span className="number-chip">1</span> Screenshots ({files.length}
+              /{maxScreenshots})
             </span>
             <span className="subtle">PNG, JPG, or WebP</span>
           </div>
           <input
             ref={input}
             type="file"
+            multiple
+            disabled={busy || full}
             aria-label="Screenshot file"
             tabIndex={-1}
             accept="image/png,image/jpeg,image/webp"
             className="sr-only"
             onChange={(e) => {
-              if (e.target.files?.[0]) select(e.target.files[0]);
+              select(Array.from(e.target.files ?? []));
+              e.target.value = "";
             }}
           />
           <button
-            className={
-              "dropzone " +
-              (drag ? "dragging " : "") +
-              (file ? "has-image" : "")
-            }
+            className={"dropzone " + (file ? "has-image" : "")}
+            disabled={busy || full}
             onClick={() => input.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDrag(true);
-            }}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDrag(false);
-              if (e.dataTransfer.files[0]) select(e.dataTransfer.files[0]);
-            }}
           >
-            {preview ? (
+            {file ? (
               <>
-                <img src={preview} alt="Your uploaded screenshot" />
+                <ScreenshotPreview file={file} primary />
                 <span className="replace-image">
-                  <ImagePlus size={15} /> Click to replace screenshot
+                  {full ? (
+                    "All four screenshots added"
+                  ) : (
+                    <>
+                      <ImagePlus size={15} /> Add more screenshots
+                    </>
+                  )}
                 </span>
               </>
             ) : (
@@ -783,31 +857,37 @@ export function NewProject() {
                   or <u>browse files</u> to get started
                 </span>
                 <small>
-                  Up to 5 MB · Paste with <kbd>⌘ / Ctrl V</kbd>
+                  5 MB each · Paste with <kbd>⌘ / Ctrl V</kbd>
                 </small>
               </>
             )}
           </button>
-          {file && (
-            <div className="file-meta">
+          {files.map((screenshot, index) => (
+            <div className="file-meta screenshot-row" key={index}>
               <span>
-                <Check size={14} /> {file.name}
+                {index === 0 ? (
+                  <strong>Primary</strong>
+                ) : (
+                  <ScreenshotPreview file={screenshot} />
+                )}
+                <span>{screenshot.name}</span>
               </span>
               <span>
-                {(file.size / 1024).toFixed(0)} KB{" "}
+                {(screenshot.size / 1024).toFixed(0)} KB{" "}
                 <button
                   className="icon-button"
-                  aria-label="Remove screenshot"
+                  disabled={busy}
+                  aria-label={"Remove " + screenshot.name}
                   onClick={() => {
-                    setFile(null);
-                    setPreview("");
+                    setFiles(files.filter((_, i) => i !== index));
+                    setError("");
                   }}
                 >
                   <X size={14} />
                 </button>
               </span>
             </div>
-          )}
+          ))}
           <ErrorMessage error={error} />
           <div className="upload-privacy">
             <ShieldCheck size={16} />
@@ -880,7 +960,9 @@ export function NewProject() {
             disabled={!file || busy}
             className="button primary full"
           >
-            {busy ? "Creating your project…" : "Create project"}
+            {operation === "create"
+              ? "Creating your project…"
+              : "Create project"}
             <ArrowRight size={16} />
           </button>
           <p className="micro centered-text">
@@ -895,28 +977,20 @@ export function NewProject() {
           <p>Try this sample to get a feel for the flow.</p>
           <button
             className="text-button"
-            onClick={async () => {
-              try {
-                select(await sampleImage());
-                notify("Sample screenshot added.");
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
+            disabled={busy || full}
+            onClick={addSample}
           >
-            Use sample screenshot <ArrowRight size={15} />
+            {operation === "sample"
+              ? "Preparing sample…"
+              : "Use sample screenshot"}{" "}
+            <ArrowRight size={15} />
           </button>
         </div>
         <button
           className="sample-thumbnail"
           aria-label="Use form and field sample screenshot"
-          onClick={async () => {
-            try {
-              select(await sampleImage());
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
+          disabled={busy || full}
+          onClick={addSample}
         >
           <StudioSample compact />
         </button>

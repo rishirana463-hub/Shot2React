@@ -8,7 +8,8 @@ import {
 } from "react";
 import { useParams, useLocation, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { diffLines } from "diff";
+import { Comparison, History, References } from "./WorkspaceTools";
+import "./workspace-tools.css";
 import {
   ArrowLeft,
   ArrowRight,
@@ -33,19 +34,29 @@ import {
   Sparkles,
   Square,
   ImagePlus,
-  ExternalLink,
+  Undo2,
   Link2,
   Trash2,
   Pencil,
   X,
 } from "lucide-react";
-import type { Project, Version, GenerationOptions } from "@shot2react/shared";
+import type {
+  Project,
+  Region,
+  DesignTokens,
+  GenerationOptions,
+} from "@shot2react/shared";
 import { SSEParser } from "@shot2react/shared";
 import { Shell, Modal, Loading, ErrorMessage, Empty } from "./components";
 import { useApp } from "./context";
-import { api, json, copy, exportProject, date } from "./lib";
+import { api, json, copy, date } from "./lib";
 const Preview = lazy(() => import("./preview"));
+const ExportDialog = lazy(() => import("./ExportDialog"));
 export function Workspace() {
+  const { projectId } = useParams();
+  return <ProjectWorkspace key={projectId} />;
+}
+function ProjectWorkspace() {
   const { projectId } = useParams(),
     location = useLocation(),
     { config, usage, refresh, notify } = useApp(),
@@ -57,7 +68,8 @@ export function Workspace() {
   const project = query.data;
   const [selected, setSelected] = useState<number | null>(null),
     [tab, setTab] = useState("preview"),
-    [instruction, setInstruction] = useState(
+    [region, setRegion] = useState<Region>(),
+    [instruction, setInstruction] = useState<string>(
       (location.state as any)?.instruction || "",
     ),
     [options, setOptions] = useState<GenerationOptions>(
@@ -75,11 +87,13 @@ export function Workspace() {
       versionId: string;
       message: string;
     } | null>(null),
-    [viewport, setViewport] = useState(1280),
+    [viewport, setViewport] = useState(() =>
+      window.innerWidth <= 600 ? 375 : 1280,
+    ),
     [dark, setDark] = useState(false),
     [leftWidth, setLeftWidth] = useState(340),
     [dialog, setDialog] = useState<
-      "share" | "diff" | "rename" | "feedback" | null
+      "share" | "diff" | "rename" | "feedback" | "version" | "export" | null
     >(null),
     [title, setTitle] = useState(""),
     [compare, setCompare] = useState(0),
@@ -88,9 +102,15 @@ export function Workspace() {
     [comment, setComment] = useState(""),
     [busy, setBusy] = useState(false);
   const abort = useRef<AbortController | null>(null),
+    promptRef = useRef<HTMLTextAreaElement>(null),
     streamRef = useRef<HTMLPreElement>(null);
   const versions = project?.versions || [],
     version = versions.find((v) => v.version_no === selected) || versions[0];
+  const parent = versions.find(
+    (v) => v.version_no === version?.base_version_no,
+  );
+  const left = versions.find((v) => v.version_no === compare);
+  const right = versions.find((v) => v.version_no === compareTo);
   const atLimit = !!usage && usage.used >= usage.limit;
   const sources = version?.files;
   const activePath =
@@ -102,6 +122,7 @@ export function Workspace() {
   const source = sources?.[activePath] ?? version?.code;
   useEffect(() => {
     if (version) setOptions(version.options);
+    setRegion(undefined);
   }, [version?.id]);
   const previewError =
     previewFailure?.versionId === version?.id
@@ -116,8 +137,21 @@ export function Workspace() {
     await client.invalidateQueries({ queryKey: ["project", projectId] });
     await refresh();
   };
-  async function start(override?: string, generationOptions = options) {
-    if (abort.current || streaming || atLimit) return;
+  async function start(
+    override?: string,
+    generationOptions = options,
+    tokens?: DesignTokens,
+  ) {
+    if (abort.current || busy || streaming || atLimit) return;
+    const target =
+      override === undefined && version && config?.provider === "gemini"
+        ? region
+        : undefined;
+    if (target && !instruction.trim()) {
+      setError("Describe what to change in the selected area.");
+      promptRef.current?.focus();
+      return;
+    }
     setError("");
     setStream("");
     setStage("Starting generation…");
@@ -134,7 +168,11 @@ export function Workspace() {
           ...json({
             instruction: override ?? instruction,
             baseVersionNo: version?.version_no,
-            options: generationOptions,
+            options: target
+              ? { ...generationOptions, typescript: version.options.typescript }
+              : generationOptions,
+            region: target,
+            tokens,
           }),
           headers: { "Content-Type": "application/json" },
           credentials: "include",
@@ -165,7 +203,8 @@ export function Workspace() {
           if (event.event === "done") {
             done = true;
             setSelected(event.data.versionNo);
-            setInstruction("");
+            if (override === undefined) setInstruction("");
+            setRegion(undefined);
             setPreviewFailure(null);
             setTab("preview");
           }
@@ -202,6 +241,15 @@ export function Workspace() {
     } finally {
       setBusy(false);
     }
+  }
+  function restore(versionNo: number) {
+    void action(async () => {
+      await api("/projects/" + projectId + "/restore", json({ versionNo }));
+      setSelected(null);
+      setRegion(undefined);
+      await reload();
+      notify("Restored as a new version.");
+    });
   }
   if (query.isLoading)
     return (
@@ -249,6 +297,9 @@ export function Workspace() {
               <span className="green-dot" />{" "}
               {streaming ? "Creating your next version…" : "All changes saved"}{" "}
               <span className="separator">/</span> React + Tailwind
+              {config?.provider === "fake" && (
+                <strong className="workspace-mode">Sample mode</strong>
+              )}
             </span>
           </div>
         </div>
@@ -263,12 +314,7 @@ export function Workspace() {
           <button
             className="button primary"
             disabled={!version || streaming || busy}
-            onClick={() =>
-              action(async () => {
-                await exportProject(version!, project.title);
-                notify("Your starter project is ready.");
-              })
-            }
+            onClick={() => setDialog("export")}
           >
             <Download size={15} /> Export{" "}
             <span className="hide-small">project</span>
@@ -282,29 +328,17 @@ export function Workspace() {
         }}
       >
         <section className="workspace-left">
-          <div className="reference-section">
-            <div className="panel-label">
-              <ImagePlus size={14} /> THE STARTING POINT <span>Screenshot</span>
-            </div>
-            <a
-              className="reference-image"
-              href={"/api/projects/" + project.id + "/image"}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <img
-                src={"/api/projects/" + project.id + "/image"}
-                alt="Original reference screenshot"
-              />
-              <span>
-                <ExternalLink size={13} /> View original
-              </span>
-            </a>
-            <p className="reference-size">
-              {project.image_width} × {project.image_height}{" "}
-              <span>Private · Only you</span>
-            </p>
-          </div>
+          <References
+            project={project}
+            version={version}
+            live={config?.provider === "gemini"}
+            disabled={streaming || busy || atLimit}
+            region={region}
+            onRegion={setRegion}
+            onTokens={(tokens) =>
+              void start("Apply the edited design tokens.", options, tokens)
+            }
+          />
           <div className="version-section">
             <div className="panel-label">
               <Clock size={14} /> YOUR ITERATIONS{" "}
@@ -331,6 +365,7 @@ export function Workspace() {
                     }
                     disabled={streaming}
                     onClick={() => {
+                      setRegion(undefined);
                       setSelected(v.version_no);
                       setOptions(v.options);
                       setPreviewFailure(null);
@@ -342,6 +377,7 @@ export function Workspace() {
                     <span>
                       <strong>
                         Version {v.version_no}
+                        {v.name && " · " + v.name}
                         {i === 0 && <small>Latest</small>}
                       </strong>
                       <span>{v.instruction || "The first spark"}</span>
@@ -363,7 +399,8 @@ export function Workspace() {
                   disabled={versions.length < 2 || streaming}
                   onClick={() => {
                     setCompare(
-                      versions.find((v) => v.id !== version.id)?.version_no ||
+                      parent?.version_no ||
+                        versions.find((v) => v.id !== version.id)?.version_no ||
                         0,
                     );
                     setDialog("diff");
@@ -375,24 +412,45 @@ export function Workspace() {
                 <button
                   className="text-button"
                   disabled={streaming || busy}
-                  onClick={() =>
-                    action(async () => {
-                      await api(
-                        "/projects/" + project.id + "/restore",
-                        json({ versionNo: version.version_no }),
-                      );
-                      setSelected(null);
-                      await reload();
-                      notify("Restored as a new version.");
-                    })
-                  }
+                  onClick={() => restore(version.version_no)}
                 >
                   <RotateCcw size={13} /> Restore
+                </button>
+                <button
+                  className="text-button"
+                  disabled={streaming || busy}
+                  onClick={() => {
+                    setTitle(version.name ?? "");
+                    setDialog("version");
+                  }}
+                >
+                  <Pencil size={13} />
+                  Name version
                 </button>
               </div>
             )}
           </div>
           <div className="composer">
+            {version && (
+              <div className="chat-actions">
+                <History versions={versions} selected={version} />
+                <button
+                  className="text-button"
+                  disabled={!parent || busy || streaming}
+                  title={
+                    parent
+                      ? "Restore version " +
+                        parent.version_no +
+                        " as a new version"
+                      : "No previous edit"
+                  }
+                  onClick={() => parent && restore(parent.version_no)}
+                >
+                  <Undo2 size={14} />
+                  Undo
+                </button>
+              </div>
+            )}
             <div className="composer-label">
               <Sparkles size={15} />
               {version
@@ -400,6 +458,8 @@ export function Workspace() {
                 : "Let’s bring it to life."}
             </div>
             <textarea
+              ref={promptRef}
+              disabled={streaming || busy}
               aria-label="Generation instructions"
               placeholder={
                 version
@@ -416,11 +476,40 @@ export function Workspace() {
                 }
               }}
             />
+            {version && (
+              <div className="quick-edits">
+                {(config?.provider === "fake"
+                  ? ["Dark mode", "Light mode"]
+                  : ["Make compact", "Stack on mobile", "Dark mode"]
+                ).map((prompt) => (
+                  <button
+                    key={prompt}
+                    disabled={
+                      streaming ||
+                      busy ||
+                      instruction.length + prompt.length + 1 > 1000
+                    }
+                    onClick={() => {
+                      setInstruction((current) =>
+                        [current.trim(), prompt].filter(Boolean).join("\n"),
+                      );
+                      promptRef.current?.focus();
+                    }}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="composer-options">
               <select
                 aria-label="Output format"
-                value={options.typescript ? "tsx" : "jsx"}
-                disabled={streaming}
+                value={
+                  (region ? version.options : options).typescript
+                    ? "tsx"
+                    : "jsx"
+                }
+                disabled={streaming || !!region}
                 onChange={(e) =>
                   setOptions({
                     ...options,
@@ -486,7 +575,7 @@ export function Workspace() {
               ) : (
                 <button
                   className="button primary"
-                  disabled={atLimit}
+                  disabled={atLimit || busy}
                   onClick={() => start()}
                 >
                   <Sparkles size={14} />
@@ -777,6 +866,66 @@ export function Workspace() {
           </footer>
         </section>
       </div>
+      {dialog === "export" && version && (
+        <Suspense fallback={<Loading />}>
+          <ExportDialog
+            version={version}
+            title={project.title}
+            onClose={() => setDialog(null)}
+          />
+        </Suspense>
+      )}
+      {dialog === "version" && version && (
+        <Modal
+          title={"Name version " + version.version_no}
+          onClose={() => setDialog(null)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (busy || !title.trim()) return;
+              void action(async () => {
+                await api(
+                  "/projects/" +
+                    project.id +
+                    "/generations/" +
+                    version.version_no,
+                  json({ name: title.trim() }, "PATCH"),
+                );
+                await reload();
+                setDialog(null);
+                notify("Version name saved.");
+              });
+            }}
+          >
+            <label>
+              Version name
+              <input
+                required
+                name="versionName"
+                maxLength={80}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+            <div className="modal-actions">
+              <button
+                className="button"
+                type="button"
+                onClick={() => setDialog(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="button primary"
+                disabled={busy || !title.trim()}
+              >
+                Save name
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {dialog === "rename" && (
         <Modal title="Give it a new name" onClose={() => setDialog(null)}>
           <label>
@@ -898,6 +1047,7 @@ export function Workspace() {
                 {versions.map((v) => (
                   <option key={v.id} value={v.version_no}>
                     Version {v.version_no}
+                    {v.name && " · " + v.name}
                   </option>
                 ))}
               </select>
@@ -913,39 +1063,13 @@ export function Workspace() {
                 {versions.map((v) => (
                   <option key={v.id} value={v.version_no}>
                     Version {v.version_no}
+                    {v.name && " · " + v.name}
                   </option>
                 ))}
               </select>
             </label>
           </div>
-          <div
-            className="diff-code"
-            tabIndex={0}
-            role="region"
-            aria-label="Version differences"
-          >
-            {diffLines(
-              versions.find((v) => v.version_no === compare)?.code || "",
-              versions.find((v) => v.version_no === compareTo)?.code || "",
-            ).map((part, i) => (
-              <pre
-                key={i}
-                className={
-                  part.added ? "diff-added" : part.removed ? "diff-removed" : ""
-                }
-              >
-                {part.value
-                  .split("\n")
-                  .filter((line, n, a) => n < a.length - 1 || line)
-                  .map((line, n) => (
-                    <div key={n}>
-                      <span>{part.added ? "+" : part.removed ? "−" : " "}</span>
-                      {line}
-                    </div>
-                  ))}
-              </pre>
-            ))}
-          </div>
+          {left && right && <Comparison left={left} right={right} />}
         </Modal>
       )}
       {dialog === "feedback" && version && (

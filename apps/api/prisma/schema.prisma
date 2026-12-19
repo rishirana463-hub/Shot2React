@@ -28,8 +28,20 @@ model projects {
   updated_at   DateTime      @default(now()) @db.Timestamptz
   generations  generations[]
   shares       shares[]
+  references   project_images[]
 
   @@index([user_id, updated_at(sort: Desc)], map: "projects_owner")
+}
+
+model project_images {
+  project_id String
+  project    projects @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  position   Int
+  image_key  String @unique
+  width      Int
+  height     Int
+
+  @@id([project_id, position])
 }
 
 model generations {
@@ -46,6 +58,8 @@ model generations {
   files             Json?
   analysis          Json?
   visual_score      Float?
+  name              String?
+  edit              Json?
   estimated_usd     Float?
   status            String
   error_code        String?

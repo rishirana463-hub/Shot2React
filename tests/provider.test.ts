@@ -251,6 +251,22 @@ it("uses stored analysis and the current version for a scoped refinement", async
   expect(result.code).toContain("New");
 }, 15000);
 
+it("restricts region refinements to planned modules even if a response rewrites the shell", async () => {
+  const before = project("Previous");
+  const after = project("Region change");
+  const currentFiles = Object.fromEntries(
+    before.files.map((file) => [file.path, file.content]),
+  );
+  after.files[0].content = after.files[0].content.replace(
+    "<main>",
+    "<main>Unrelated change",
+  );
+  model(analysis, plan, after, approved);
+  const result = await run({ regionImage: Buffer.from("area"), currentFiles });
+  expect(result.code).toContain("Region change");
+  expect(result.code).not.toContain("Unrelated change");
+});
+
 it("propagates cancellation to the model stream without retries", async () => {
   const controller = new AbortController();
   const request = vi.fn(

@@ -8,8 +8,11 @@ import argon2 from "argon2";
 import { randomUUID, randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileTypeFromBuffer } from "file-type";
-import sharp from "sharp";
+import {
+  createProject,
+  generationReferences,
+  references,
+} from "./references.js";
 import { Passport } from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import { z } from "zod";
@@ -23,7 +26,7 @@ import {
 import { config, dataDir, root, estimatedCost } from "./config.js";
 import { PgSessionStore, type Database } from "./db.js";
 import { ApiError, owned, reserve, usage } from "./services.js";
-import { putImage, getImage, deleteImage } from "./storage.js";
+import { getImage } from "./storage.js";
 import { generate, type GenerationEvent } from "./llm.js";
 import { validateCode } from "./validator.js";
 import { listProjects } from "./projects.js";
@@ -68,6 +71,7 @@ export async function createApp(db: Database) {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
+          formAction: ["'self'", "https://stackblitz.com/run"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", "blob:", "data:"],
@@ -404,72 +408,23 @@ export async function createApp(db: Database) {
   );
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 1, fields: 1 },
+    limits: { fileSize: MAX_UPLOAD_BYTES, files: 4, fields: 1 },
   });
   app.post(
     "/api/projects",
-    upload.single("image"),
+    upload.array("image", 4),
     route(async (req, res) => {
-      if (!req.file)
+      if (!Array.isArray(req.files) || !req.files.length)
         throw new ApiError(400, "IMAGE_REQUIRED", "Choose a screenshot first.");
-      const type = await fileTypeFromBuffer(req.file.buffer);
-      if (
-        !type ||
-        !["image/png", "image/jpeg", "image/webp"].includes(type.mime)
-      )
-        throw new ApiError(
-          400,
-          "INVALID_IMAGE",
-          "Choose a valid PNG, JPG, or WebP screenshot.",
-        );
-      let image;
-      try {
-        image = await sharp(req.file.buffer, {
-          limitInputPixels: 40000000,
-          animated: false,
-        })
-          .rotate()
-          .resize({
-            width: 1600,
-            height: 1600,
-            fit: "inside",
-            withoutEnlargement: true,
-          })
-          .webp({ quality: 88 })
-          .toBuffer({ resolveWithObject: true });
-      } catch {
-        throw new ApiError(
-          400,
-          "INVALID_IMAGE",
-          "This image is corrupt or too large to decode.",
-        );
-      }
       const title = titleSchema.parse({
         title:
           req.body.title ||
-          req.file.originalname.replace(/\.[^.]+$/, "") ||
+          req.files[0].originalname.replace(/\.[^.]+$/, "") ||
           "Untitled project",
       }).title;
-      const id = randomUUID(),
-        key = randomUUID() + ".webp";
-      await putImage(key, image.data);
-      try {
-        await db.query(
-          "INSERT INTO projects(id,user_id,title,image_key,image_width,image_height) VALUES($1,$2,$3,$4,$5,$6)",
-          [
-            id,
-            req.session.userId!,
-            title,
-            key,
-            image.info.width,
-            image.info.height,
-          ],
-        );
-      } catch (e) {
-        await deleteImage(key);
-        throw e;
-      }
-      res.status(201).json({ id, title });
+      res
+        .status(201)
+        .json(await createProject(db, req.session.userId!, title, req.files));
     }),
   );
   app.get(
@@ -485,17 +440,33 @@ export async function createApp(db: Database) {
         [p.id],
       );
       const { image_key, user_id, ...safe } = p;
-      res.json({ ...safe, versions: versions.rows, shares: shares.rows });
+      const extra = await references(db, p.id);
+      res.json({
+        ...safe,
+        references: extra.map(({ width, height }) => ({ width, height })),
+        versions: versions.rows,
+        shares: shares.rows,
+      });
     }),
   );
   app.get(
     "/api/projects/:id/image",
     route(async (req, res) => {
       const p = await owned(db, req.session.userId, req.params.id!);
+      const index = z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(3)
+        .parse(req.query.index ?? 0);
+      const key = index
+        ? (await references(db, p.id))[index - 1]?.image_key
+        : p.image_key;
+      if (!key) throw new ApiError(404, "NOT_FOUND", "Reference not found.");
       res
         .set("Cache-Control", "private, no-store")
         .type("webp")
-        .send(await getImage(p.image_key));
+        .send(await getImage(key));
     }),
   );
   app.patch(
@@ -516,6 +487,10 @@ export async function createApp(db: Database) {
       const p = await owned(db, req.session.userId, req.params.id!);
       activeStreams.get(p.id)?.abort();
       await db.transaction(async (tx) => {
+        await tx.query(
+          "INSERT INTO storage_deletions(image_key) SELECT image_key FROM project_images WHERE project_id=$1 ON CONFLICT DO NOTHING",
+          [p.id],
+        );
         await tx.query(
           "INSERT INTO storage_deletions(image_key) VALUES($1) ON CONFLICT DO NOTHING",
           [p.image_key],
@@ -541,6 +516,26 @@ export async function createApp(db: Database) {
       if (!r.rows[0])
         throw new ApiError(404, "NOT_FOUND", "Version not found.");
       res.json(r.rows[0]);
+    }),
+  );
+  app.patch(
+    "/api/projects/:id/generations/:versionNo",
+    route(async (req, res) => {
+      const version = z.coerce
+        .number()
+        .positive()
+        .int()
+        .parse(req.params.versionNo);
+      const { name } = z
+        .object({ name: z.string().trim().max(80) })
+        .parse(req.body);
+      const result = await db.query(
+        "UPDATE generations SET name=$1 WHERE project_id=$2 AND user_id=$3 AND version_no=$4 AND status='succeeded' RETURNING name",
+        [name || null, req.params.id, req.session.userId, version],
+      );
+      if (!result.rows.length)
+        throw new ApiError(404, "NOT_FOUND", "Version not found.");
+      res.json(result.rows[0]);
     }),
   );
   app.post(
@@ -604,6 +599,14 @@ export async function createApp(db: Database) {
     rateLimit({ windowMs: 60000, limit: 12 }),
     route(async (req, res) => {
       const input = generationSchema.parse(req.body);
+      await owned(db, req.session.userId, req.params.id!);
+      const extra = await references(db, req.params.id!);
+      if (input.region && input.region.index > extra.length)
+        throw new ApiError(
+          400,
+          "INVALID_REGION",
+          "Choose a reference in this project.",
+        );
       const reserved = await reserve(
         db,
         req.session.userId,
@@ -653,14 +656,17 @@ export async function createApp(db: Database) {
           ? null
           : estimatedCost(promptTokens, completionTokens);
       try {
-        const image = await getImage(reserved.project.image_key);
+        const referenceInput = await generationReferences(
+          reserved.project.image_key,
+          extra,
+          input,
+        );
         let raw = "";
         let artifact:
           Extract<GenerationEvent, { type: "artifact" }> | undefined;
         send("reset", {});
         for await (const event of generate({
-          image,
-          instruction: input.instruction,
+          ...referenceInput,
           currentCode: reserved.base?.code,
           currentFiles: reserved.base?.files,
           options: input.options,
@@ -691,7 +697,7 @@ export async function createApp(db: Database) {
         await db.transaction(async (tx) => {
           controller.signal.throwIfAborted();
           const saved = await tx.query(
-            "UPDATE generations SET code=$1,status='succeeded',prompt_tokens=$2,completion_tokens=$3,latency_ms=$4,files=$6,analysis=$7,visual_score=$8,estimated_usd=$9 WHERE id=$5 AND status='streaming' RETURNING id",
+            "UPDATE generations SET code=$1,status='succeeded',prompt_tokens=$2,completion_tokens=$3,latency_ms=$4,files=$6,analysis=$7,visual_score=$8,estimated_usd=$9,edit=$10 WHERE id=$5 AND status='streaming' RETURNING id",
             [
               code,
               promptTokens,
@@ -699,9 +705,12 @@ export async function createApp(db: Database) {
               Date.now() - started,
               reserved.id,
               artifact?.files ?? null,
-              artifact?.analysis ?? null,
+              artifact ? { ...artifact.analysis, ...input.tokens } : null,
               artifact?.score ?? null,
               cost(),
+              input.region || input.tokens
+                ? { region: input.region, tokens: input.tokens }
+                : null,
             ],
           );
           if (!saved.rows.length)
@@ -834,7 +843,7 @@ export async function createApp(db: Database) {
       return res.status(400).json({
         error: {
           code: "UPLOAD_ERROR",
-          message: "Upload one image, 5 MB or smaller.",
+          message: "Upload up to four images, 5 MB or smaller each.",
         },
       });
     if (!(err instanceof ApiError))

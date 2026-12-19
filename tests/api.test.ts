@@ -201,6 +201,122 @@ describe("Project and generation API (real PostgreSQL)", () => {
     }
   });
 
+  it("keeps additional pages private, forwards a bounded crop and tokens, and labels without modifying source", async () => {
+    const user = await account(),
+      stranger = await account();
+    const file = await (
+      await import("sharp")
+    )
+      .default({
+        create: { width: 100, height: 80, channels: 3, background: "blue" },
+      })
+      .png()
+      .toBuffer();
+    const { body: p } = await request(app)
+      .post("/api/projects")
+      .set("Cookie", user.cookie)
+      .attach("image", image, "screen.png")
+      .attach("image", file, "open.png")
+      .expect(201);
+    const url = "/api/projects/" + p.id;
+    const detail = await request(app)
+      .get(url)
+      .set("Cookie", user.cookie)
+      .expect(200);
+    expect(detail.body.references).toEqual([{ width: 100, height: 80 }]);
+    await request(app)
+      .get(url + "/image?index=1")
+      .set("Cookie", stranger.cookie)
+      .expect(404);
+    await request(app)
+      .get(url + "/image?index=2")
+      .set("Cookie", user.cookie)
+      .expect(404);
+    await request(app)
+      .get(url + "/image?index=1")
+      .set("Cookie", user.cookie)
+      .expect(200);
+    const region = { x: 0.25, y: 0, width: 0.5, height: 0.5, index: 1 };
+    const tokens = { colors: ["#124578"], fonts: ["Georgia"] };
+    await request(app)
+      .post(url + "/generations")
+      .set("Cookie", user.cookie)
+      .send({ region })
+      .expect(400);
+    const id = await seed(user.id, p.id, 1, "succeeded");
+    const code = "export default function App(){return <main>Example</main>}";
+    await db.query("UPDATE generations SET code=$1 WHERE id=$2", [code, id]);
+    await request(app)
+      .patch(url + "/generations/1")
+      .set("Cookie", stranger.cookie)
+      .send({ name: "private" })
+      .expect(404);
+    await request(app)
+      .patch(url + "/generations/1")
+      .set("Cookie", user.cookie)
+      .send({ name: "First draft", code: "altered" })
+      .expect(200);
+    expect(
+      (
+        await request(app)
+          .get(url + "/generations/1")
+          .set("Cookie", user.cookie)
+      ).body,
+    ).toMatchObject({ code, name: "First draft" });
+    const input = {
+      instruction: "Make the button round",
+      baseVersionNo: 1,
+      region,
+      tokens,
+    };
+    await request(app)
+      .post(url + "/generations")
+      .set("Cookie", user.cookie)
+      .send({ ...input, region: { ...region, x: 0.9 } })
+      .expect(400);
+    await request(app)
+      .post(url + "/generations")
+      .set("Cookie", user.cookie)
+      .send({ ...input, region: { ...region, index: 2 } })
+      .expect(400);
+    const provider = await import("../apps/api/src/llm");
+    const spy = vi
+      .spyOn(provider, "generate")
+      .mockImplementationOnce(async function* () {
+        yield { type: "delta" as const, text: code };
+      });
+    try {
+      await request(app)
+        .post(url + "/generations")
+        .set("Cookie", user.cookie)
+        .send(input)
+        .expect(200);
+      const [sent] = spy.mock.calls[0];
+      expect(sent.references).toHaveLength(1);
+      expect(
+        await (await import("sharp")).default(sent.regionImage).metadata(),
+      ).toMatchObject({ width: 50, height: 40 });
+      expect(sent.instruction).toContain("#124578");
+      expect(sent.instruction).toContain("Georgia");
+      expect(sent.instruction).toContain("Make the button round");
+    } finally {
+      spy.mockRestore();
+    }
+    const keys = (
+      await db.query(
+        "SELECT image_key FROM project_images WHERE project_id=$1",
+        [p.id],
+      )
+    ).rows;
+    await request(app)
+      .delete(url)
+      .set("Cookie", user.cookie)
+      .send({})
+      .expect(200);
+    const { getImage } = await import("../apps/api/src/storage");
+    await expect(getImage(keys[0].image_key)).rejects.toThrow();
+  }, 15000);
+
   it("rejects cross-user access to every resource-scoped route", async () => {
     const owner = await account(),
       stranger = await account(),

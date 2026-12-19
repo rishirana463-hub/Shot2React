@@ -1,0 +1,10 @@
+ALTER TABLE generations ADD COLUMN IF NOT EXISTS name TEXT;
+ALTER TABLE generations ADD COLUMN IF NOT EXISTS edit JSONB;
+CREATE TABLE IF NOT EXISTS project_images (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK (position BETWEEN 1 AND 3),
+  image_key TEXT NOT NULL UNIQUE,
+  width INTEGER NOT NULL,
+  height INTEGER NOT NULL,
+  PRIMARY KEY (project_id, position)
+);

@@ -19,7 +19,12 @@ type Context = {
   usage?: Usage;
   loading: boolean;
   error?: Error | null;
-  config?: { provider: string; googleEnabled: boolean; dailyLimit: number };
+  config?: {
+    provider: string;
+    hasApiKey?: boolean;
+    googleEnabled: boolean;
+    dailyLimit: number;
+  };
   refresh: () => Promise<void>;
   endSession: () => void;
   notify: (message: string) => void;

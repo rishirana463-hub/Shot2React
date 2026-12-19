@@ -3,22 +3,34 @@ import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Plus,
   Layers,
-  LayoutGrid,
+  Moon,
+  Sun,
+  Search,
   ArrowUpRight,
   Zap,
   Settings,
   LogOut,
-  ChevronRight,
   Code2,
   Leaf,
   ArrowRight,
   X,
-  BookOpen,
 } from "lucide-react";
 import { useApp } from "./context";
 import { api, json } from "./lib";
 import { UsageMeter } from "./UsageMeter";
 import "./project-intake.css";
+import { animate } from "framer-motion/dom/mini";
+function enter(node: HTMLElement | null) {
+  if (
+    node?.animate &&
+    !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    animate(
+      node,
+      { opacity: [0.35, 1], transform: ["translateY(6px)", "translateY(0px)"] },
+      { duration: 0.18 },
+    );
+}
 export function Mark() {
   return (
     <span className="brand-mark">
@@ -39,6 +51,38 @@ export function Shell({
 }) {
   const { user, usage, config, notify, pendingDrop, endSession } = useApp();
   const nav = useNavigate();
+  const [palette, setPalette] = useState(false);
+  const [term, setTerm] = useState("");
+  const [night, setNight] = useState(
+    () => document.documentElement.dataset.theme === "dark",
+  );
+  const page = useRef<HTMLElement>(null);
+  useEffect(() => enter(page.current), [title]);
+  function theme() {
+    const next = night ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    setNight(!night);
+    try {
+      localStorage.setItem("s2r-theme", next);
+    } catch {
+      /* Storage is optional. */
+    }
+  }
+  const commands = [
+    ["New project", "/app/new"],
+    ["My library", "/app"],
+    ["Settings", "/settings"],
+    [night ? "Use light theme" : "Use dark theme", ""],
+  ].filter(([name]) => name.toLowerCase().includes(term.trim().toLowerCase()));
+  function run(path: string) {
+    setPalette(false);
+    if (path) nav(path);
+    else theme();
+  }
+  function open() {
+    setTerm("");
+    setPalette(true);
+  }
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     if (!user) return;
@@ -55,7 +99,7 @@ export function Shell({
       )
         return;
       event.preventDefault();
-      if (!onFiles && !event.repeat) nav("/app/new");
+      if (!event.repeat) open();
     }
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
@@ -95,60 +139,64 @@ export function Shell({
           {onFiles ? "Drop to add screenshots" : "Drop to start a new project"}
         </div>
       )}
-      <aside className="sidebar">
-        <Link to="/" className="brand">
+      <header className="rail">
+        <Link to="/" className="wordmark">
           <Mark />
-          <span>
-            shot<span className="brand-two">2</span>react
-            <span className="brand-dot">.</span>
-          </span>
+          shot2react
         </Link>
-        <div className="workspace-label">YOUR CREATIVE SPACE</div>
-        <NavLink
-          className="new-project-link"
-          to="/app/new"
-          aria-keyshortcuts={user ? "Meta+K Control+K" : undefined}
-        >
-          <Plus size={17} /> New project{" "}
-          {user && (
-            <span aria-hidden="true">
-              {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
-            </span>
+        <nav aria-label="Main">
+          {user ? (
+            <Link to="/app">
+              <Layers size={16} />
+              My library
+            </Link>
+          ) : (
+            <a href="/#how-it-works">How it works</a>
           )}
-        </NavLink>
-        <nav className="main-nav">
-          <NavLink to="/" end>
-            <LayoutGrid size={18} /> Overview
-          </NavLink>
-          <NavLink to="/app" end>
-            <Layers size={18} /> My library <span className="nav-badge">↗</span>
-          </NavLink>
-          <a href="/#how-it-works">
-            <BookOpen size={18} /> How it works <ArrowUpRight size={13} />
+          <a
+            className="learn"
+            href="https://react.dev/learn"
+            target="_blank"
+            rel="noreferrer"
+          >
+            React docs <ArrowUpRight size={14} />
           </a>
         </nav>
-        <div className="sidebar-note">
-          <span className="little-spark">✳</span>
-          <p>
-            A little inspiration.
-            <br />A lot of possibility.
-          </p>
-          <span>Your next idea starts here.</span>
-        </div>
-        <div className="sidebar-bottom">
-          <UsageMeter
-            usage={usage}
-            sample={config?.provider === "fake"}
-            dailyLimit={config?.dailyLimit}
-          />
+        <div className="rail-end">
+          {user && (
+            <>
+              <UsageMeter usage={usage} dailyLimit={config?.dailyLimit} />
+              <button
+                className="commands"
+                onClick={open}
+                aria-label="Command palette"
+                aria-keyshortcuts="Meta+K Control+K"
+              >
+                <Search size={16} />
+                <kbd>
+                  {/Mac|iPhone|iPad/.test(navigator.platform)
+                    ? "⌘ K"
+                    : "Ctrl K"}
+                </kbd>
+              </button>
+            </>
+          )}
+          <button
+            className="icon-button"
+            aria-label={night ? "Use light theme" : "Use dark theme"}
+            onClick={theme}
+          >
+            {night ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
           {user ? (
-            <div className="profile">
-              <span className="avatar">
-                {user.name.slice(0, 1).toUpperCase()}
-              </span>
-              <Link to="/settings">
-                <strong>{user.name}</strong>
-                <small>Personal workspace</small>
+            <>
+              <Link
+                to="/settings"
+                className="icon-button"
+                aria-label="Settings"
+                title={user.name}
+              >
+                <Settings size={18} />
               </Link>
               <button
                 className="icon-button"
@@ -165,49 +213,51 @@ export function Shell({
               >
                 <LogOut size={16} />
               </button>
-            </div>
+            </>
           ) : (
-            <Link className="sidebar-signin" to="/login">
-              Sign in to your workspace <ArrowRight size={16} />
-            </Link>
+            <Link to="/login">Sign in</Link>
           )}
+          <Link
+            to="/app/new"
+            className="button primary"
+            aria-label={user ? "New project" : "Get started"}
+          >
+            {user ? <Plus size={16} /> : null}
+            <span>{user ? "New project" : "Get started"}</span>
+            {!user && <ArrowRight size={16} />}
+          </Link>
         </div>
-      </aside>
-      <div className="app-body">
-        <header className="topbar">
-          <div className="breadcrumb">
-            Workspace <ChevronRight size={13} />
-            <span>{title}</span>
+      </header>
+      {config?.provider === "fake" && !config.hasApiKey && (
+        <div className="provider-note">
+          No Gemini key configured. Generation uses a preset design.
+        </div>
+      )}
+      {palette && (
+        <Modal title="Commands" onClose={() => setPalette(false)}>
+          <div className="palette">
+            <input
+              aria-label="Search commands"
+              placeholder="Search commands…"
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && commands[0]) run(commands[0][1]);
+              }}
+            />
+            {commands.map(([label, path]) => (
+              <button key={label} onClick={() => run(path)}>
+                {label}
+                <ArrowRight size={15} />
+              </button>
+            ))}
+            {!commands.length && <p>No matching commands</p>}
           </div>
-          <div className="top-actions">
-            <span className="system-status">
-              <i /> All systems creative
-            </span>
-            <a
-              href="https://react.dev/learn"
-              target="_blank"
-              rel="noreferrer"
-              className="docs-link"
-            >
-              React docs <ArrowUpRight size={13} />
-            </a>
-            {user ? (
-              <Link
-                to="/settings"
-                className="icon-button"
-                aria-label="Settings"
-              >
-                <Settings size={18} />
-              </Link>
-            ) : (
-              <Link to="/login" className="small-button">
-                Sign in <ArrowRight size={14} />
-              </Link>
-            )}
-          </div>
-        </header>
-        <main className={wide ? "page page-wide" : "page"}>{children}</main>
-      </div>
+        </Modal>
+      )}
+      <main ref={page} className={wide ? "page page-wide" : "page"}>
+        {children}
+      </main>
     </div>
   );
 }
@@ -271,9 +321,11 @@ export function Modal({
   useEffect(() => {
     const dialog = ref.current,
       trigger = document.activeElement as HTMLElement | null;
-    dialog?.showModal();
+    dialog?.showModal?.();
+    enter(dialog);
+    dialog?.querySelector<HTMLInputElement>(".palette input")?.focus();
     return () => {
-      dialog?.close();
+      dialog?.close?.();
       trigger?.focus();
     };
   }, []);
@@ -352,7 +404,12 @@ export function ErrorMessage({ error }: { error?: string | null }) {
 }
 export function Loading() {
   return (
-    <div className="loading-state">
+    <div className="loading-state" role="status">
+      <div className="ghost" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
       <span className="spinner" /> Getting your workspace ready…
     </div>
   );

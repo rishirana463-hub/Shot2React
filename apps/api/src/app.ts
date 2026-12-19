@@ -229,6 +229,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
   app.get("/api/config", (_req, res) =>
     res.json({
       provider: config.LLM_PROVIDER,
+      hasApiKey: Boolean(config.LLM_API_KEY),
       googleEnabled,
       dailyLimit: config.FREE_DAILY_LIMIT,
     }),

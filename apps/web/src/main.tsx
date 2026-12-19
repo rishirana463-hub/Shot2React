@@ -12,6 +12,13 @@ import { AppProvider, useApp } from "./context";
 import { Loading, Shell, ErrorMessage, Empty } from "./components";
 import { Home } from "./Home";
 import "./styles.css";
+import "./studio.css";
+try {
+  document.documentElement.dataset.theme =
+    localStorage.getItem("s2r-theme") === "dark" ? "dark" : "light";
+} catch {
+  /* Storage is optional. */
+}
 import "@fontsource/dm-sans/400.css";
 import "@fontsource/dm-sans/500.css";
 import "@fontsource/dm-sans/600.css";

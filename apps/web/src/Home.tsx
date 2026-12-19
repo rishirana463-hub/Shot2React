@@ -1,251 +1,225 @@
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
-  ArrowUpRight,
   Upload,
-  ImagePlus,
   Code2,
-  Sparkles,
-  Check,
-  Plus,
-  Layers,
-  ShieldCheck,
   Monitor,
+  Pause,
+  Play,
+  Mountain,
   MousePointer2,
-  Leaf,
+  Check,
+  Image as Photo,
 } from "lucide-react";
-import { Shell, StudioSample } from "./components";
+import { Shell } from "./components";
+
+const snippet = `export default function Trail() {
+  return (
+    <main className="relative">
+      <Mountain />
+      <h1>Into the wild.</h1>
+      <button>Explore trails</button>
+    </main>
+  )
+}`;
+export function Demo() {
+  const [playing, setPlaying] = useState(
+    () => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  );
+  const [tick, setTick] = useState(0);
+  const [explore, setExplore] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const stop = () => {
+      if (media.matches) setPlaying(false);
+    };
+    media?.addEventListener("change", stop);
+    return () => media?.removeEventListener("change", stop);
+  }, []);
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => setTick((t) => (t + 1) % 180), 50);
+    return () => clearInterval(id);
+  }, [playing]);
+  const phase = tick < 36 ? 0 : tick < 110 ? 1 : 2;
+  const stages = ["Screenshot", "React code", "Live preview"];
+  return (
+    <div className="demo">
+      <div className="landscape">
+        <div className="chrome">
+          <i />
+          <i />
+          <i />
+          <span>{phase === 2 ? "localhost / trails" : "trailhead.png"}</span>
+          {phase === 2 ? <Monitor size={15} /> : <Photo size={15} />}
+        </div>
+        <div className="poster">
+          <svg
+            viewBox="0 0 600 420"
+            preserveAspectRatio="xMidYMid slice"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="sky" x2="0" y2="1">
+                <stop stopColor="#b7e4cb" />
+                <stop offset=".57" stopColor="#fff3b7" />
+              </linearGradient>
+              <filter id="grain">
+                <feTurbulence
+                  type="fractalNoise"
+                  baseFrequency=".58"
+                  numOctaves="3"
+                  stitchTiles="stitch"
+                />
+              </filter>
+            </defs>
+            <rect width="600" height="420" fill="url(#sky)" />
+            <circle cx="435" cy="132" r="76" fill="#fffdcf" />
+            <path
+              fill="#acc983"
+              d="M0 240L165 205 230 213 358 142 382 155 461 111 515 162 600 140V420H0Z"
+            />
+            <path
+              fill="#6aa783"
+              d="M0 278L180 217 264 240 398 189 420 191 540 105 600 137V420H0Z"
+            />
+            <path fill="#378573" d="M0 200Q150 196 328 295L600 165V420H0Z" />
+            <path fill="#126456" d="M0 258Q170 215 380 338L600 227V420H0Z" />
+            <path fill="#083f37" d="M0 293Q240 408 600 254V420H0Z" />
+            {Array.from({ length: 78 }, (_, i) => {
+              const x = i * 8,
+                h = 10 + ((i * 71) % 37) + Math.pow(i / 78, 7) * 114;
+              return (
+                <path
+                  key={i}
+                  fill="#092f2c"
+                  transform={`translate(${x} ${391 - (x * x) / 3200}) scale(${h / 80})`}
+                  d="M0 -80l10 36 -5 -2 12 26 -7 -2 13 25H-23l12 -25 -6 2 12 -26 -5 2Z"
+                />
+              );
+            })}
+            <path fill="#092f2c" d="M0 390 Q300 390 600 277V420H0Z" />
+            <rect width="600" height="420" filter="url(#grain)" opacity=".16" />
+          </svg>
+          <div className="trail">
+            <Mountain /> Trailhead
+          </div>
+          <strong>{explore ? "Pine Ridge" : "Into the wild."}</strong>
+          <button
+            onClick={() => {
+              setPlaying(false);
+              setTick(135);
+              setExplore(!explore);
+            }}
+          >
+            {explore ? "Back to overview" : "Explore trails"}{" "}
+            <ArrowRight size={14} />
+          </button>
+        </div>
+      </div>
+      <div className="snippet" aria-hidden="true">
+        <div>
+          <Code2 size={15} /> Trail.jsx{" "}
+          <span>{phase === 2 ? "✓ Built" : "React"}</span>
+        </div>
+        <pre>
+          {snippet.slice(
+            0,
+            phase === 1
+              ? Math.floor(((tick - 36) * snippet.length) / 74)
+              : snippet.length,
+          )}
+          {phase === 1 ? "▍" : ""}
+        </pre>
+      </div>
+      <div className="transport">
+        {stages.map((stage, i) => (
+          <button
+            key={stage}
+            aria-pressed={phase === i}
+            onClick={() => {
+              setTick([0, 70, 135][i]);
+              setExplore(false);
+              setPlaying(false);
+            }}
+          >
+            {i < phase ? <Check size={13} /> : null}
+            {stage}
+          </button>
+        ))}
+        <button
+          aria-label={playing ? "Pause demo" : "Play demo"}
+          onClick={() => {
+            setExplore(false);
+            setPlaying(!playing);
+          }}
+        >
+          {playing ? <Pause size={15} /> : <Play size={15} />}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function Home() {
   return (
     <Shell>
-      <section className="home-heading">
+      <section className="hero">
         <div>
-          <div className="eyebrow">
-            <span className="green-dot" /> A SMALL TOOL FOR BIG IDEAS
+          <div className="kicker">
+            <Code2 size={18} /> React + Tailwind CSS
           </div>
           <h1>
-            From pixels to <em>possibilities.</em>
+            Turn screenshots into <em>React.</em>
           </h1>
           <p>
-            Turn any screenshot into beautiful React code.
-            <br className="mobile-break" /> Make it yours, one idea at a time.
+            Upload a design, get editable code, and see it run. Refine the
+            details in chat and export a project you can build on.
           </p>
+          <div className="hero-actions">
+            <Link className="button primary" to="/app/new">
+              Start building <ArrowRight size={18} />
+            </Link>
+            <a href="#how-it-works">How it works ↓</a>
+          </div>
         </div>
-        <Link to="/app/new" className="button primary">
-          <Plus size={17} /> Create a project <ArrowUpRight size={16} />
-        </Link>
+        <Demo />
       </section>
-      <section className="showcase">
-        <div className="showcase-top">
-          <span>
-            <span className="green-dot" /> YOUR NEXT BUILD STARTS WITH A
-            SCREENSHOT
-          </span>
-          <span>
-            Image in. Component out. <Sparkles size={14} />
-          </span>
-        </div>
-        <div className="transformation">
-          <div className="shot-card">
-            <div className="window-bar">
-              <span className="traffic">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span>your-inspiration.png</span>
-              <span className="window-tag">PNG</span>
-            </div>
-            <StudioSample />
-            <div className="image-caption">
-              <span>
-                <ImagePlus size={13} /> A little inspiration
-              </span>
-              <span>1100 × 800</span>
-            </div>
-          </div>
-          <div className="transform-arrow">
-            <Sparkles size={23} />
-            <ArrowRight size={21} />
-          </div>
-          <div className="result-card">
-            <div className="window-bar">
-              <span className="result-tab">
-                <Code2 size={14} /> App.jsx
-              </span>
-              <span className="ready-badge">
-                <span className="green-dot" /> Ready to make yours
-              </span>
-            </div>
-            <div className="demo-code">
-              <div>
-                <i>1</i>
-                <span className="syntax-purple">import</span> {"{"} Leaf {"}"}{" "}
-                <span className="syntax-purple">from</span>{" "}
-                <span className="syntax-green">'lucide-react'</span>;
-              </div>
-              <div>
-                <i>2</i>
-              </div>
-              <div>
-                <i>3</i>
-                <span className="syntax-purple">
-                  export default function
-                </span>{" "}
-                <span className="syntax-blue">App</span>() {"{"}
-              </div>
-              <div>
-                <i>4</i>　<span className="syntax-purple">return</span> (
-              </div>
-              <div>
-                <i>5</i>　　&lt;<span className="syntax-red">main</span>{" "}
-                <span className="syntax-blue">className</span>=
-                <span className="syntax-green">"bg-[#f4f3eb]"</span>&gt;
-              </div>
-              <div>
-                <i>6</i>　　　&lt;<span className="syntax-red">nav</span>{" "}
-                <span className="syntax-blue">className</span>=
-                <span className="syntax-green">"flex items-center"</span>&gt;
-              </div>
-              <div>
-                <i>7</i>　　　　&lt;<span className="syntax-red">Leaf</span>{" "}
-                /&gt; form & field
-              </div>
-              <div>
-                <i>8</i>　　　&lt;/<span className="syntax-red">nav</span>&gt;
-              </div>
-              <div>
-                <i>9</i>　　　&lt;<span className="syntax-red">h1</span>{" "}
-                <span className="syntax-blue">className</span>=
-                <span className="syntax-green">"text-7xl font-serif"</span>&gt;
-              </div>
-              <div>
-                <i>10</i>　　　　Good things grow from great design.
-              </div>
-              <div>
-                <i>11</i>　　　&lt;/<span className="syntax-red">h1</span>&gt;
-              </div>
-              <div>
-                <i>12</i>　　&lt;/<span className="syntax-red">main</span>&gt;
-              </div>
-              <div>
-                <i>13</i>　);
-              </div>
-              <div>
-                <i>14</i>
-                {"}"}
-              </div>
-            </div>
-            <div className="code-caption">
-              <span>
-                <span className="react-symbol">⚛</span> React <b>+</b>{" "}
-                <span className="tailwind-symbol">≈</span> Tailwind CSS
-              </span>
-              <span>
-                <Check size={13} /> Editable. Exportable. Yours.
-              </span>
-            </div>
-          </div>
-          <div className="floating-label">
-            <MousePointer2 size={13} fill="currentColor" /> Your next great idea
-          </div>
-        </div>
-        <div className="showcase-bottom">
-          <div className="tiny-stack">
-            <span>
-              <ImagePlus size={16} />
-            </span>
-            <span>
-              <Code2 size={16} />
-            </span>
-            <span>
-              <Check size={16} />
-            </span>
-          </div>
-          <p>
-            Less rebuilding. <strong>More creating.</strong>
-          </p>
-          <Link to="/app/new">
-            Try it for yourself <ArrowRight size={15} />
-          </Link>
-        </div>
-      </section>
-      <div className="benefits">
-        <span>
-          <Code2 /> Clean React + Tailwind
-        </span>
-        <span>
-          <Monitor /> Live, interactive preview
-        </span>
-        <span>
-          <Layers /> Every version, saved
-        </span>
-        <span>
-          <ShieldCheck /> Your screenshots stay private
-        </span>
-      </div>
-      <section id="how-it-works" className="how-section">
-        <div className="section-heading">
-          <div>
-            <h2>A head start for your next idea.</h2>
-            <p>
-              Learners can explore how a design becomes React. Freelancers can
-              turn approved mockups into a first draft. Product teams can test
-              an idea before investing in a full build.
-            </p>
-          </div>
-        </div>
-        <div className="section-heading">
-          <h2>A screenshot. A spark. A starting point.</h2>
-          <span>THREE STEPS TO SOMETHING GOOD</span>
-        </div>
-        <div className="steps">
-          <article>
-            <span className="step-icon">
-              <Upload size={21} />
-            </span>
-            <span className="step-number">01</span>
-            <h3>Drop your inspiration</h3>
-            <p>
-              A screenshot, a mockup, that UI you love.
-              <br />
-              Upload it or paste it right in.
-            </p>
-          </article>
-          <article>
-            <span className="step-icon">
-              <Sparkles size={21} />
-            </span>
-            <span className="step-number">02</span>
-            <h3>Watch it come to life</h3>
-            <p>
-              Get a React component and a live preview.
-              <br />
-              Thoughtful code, ready to build on.
-            </p>
-          </article>
-          <article>
-            <span className="step-icon">
-              <MousePointer2 size={21} />
-            </span>
-            <span className="step-number">03</span>
-            <h3>Make it your own</h3>
-            <p>
-              Ask for a change. Explore a new direction.
-              <br />
-              Then share it or take the code with you.
-            </p>
-          </article>
+      <section id="how-it-works" className="guide">
+        <h2>From image to working UI</h2>
+        <div>
+          {[
+            [
+              Upload,
+              "Bring a screenshot",
+              "Drop or paste up to four views of your design.",
+            ],
+            [
+              Monitor,
+              "Check the result",
+              "Review the source and test different device widths.",
+            ],
+            [
+              MousePointer2,
+              "Make it yours",
+              "Describe changes, compare versions and export to Vite or Next.js.",
+            ],
+          ].map(([Icon, title, body]) => {
+            const Symbol = Icon as typeof Upload;
+            return (
+              <article key={String(title)}>
+                <Symbol size={23} />
+                <h3>{String(title)}</h3>
+                <p>{String(body)}</p>
+              </article>
+            );
+          })}
         </div>
       </section>
       <footer className="page-footer">
-        <span>
-          Made for the joy of building. <Link to="/terms">Terms of use</Link>
-        </span>
-        <span>
-          A little screenshot goes a long way. <Leaf size={13} />
-        </span>
+        <span>Community showcase · Projects coming soon</span>
+        <Link to="/terms">Terms of use</Link>
       </footer>
     </Shell>
   );

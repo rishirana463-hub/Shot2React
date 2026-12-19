@@ -38,6 +38,7 @@ import { useApp } from "./context";
 import { api, json, date, sampleImage, copy } from "./lib";
 import { PreviewPane } from "./PreviewPane";
 
+import { Demo } from "./Home";
 export function Auth({ register = false }: { register?: boolean }) {
   const { config, refresh } = useApp();
   const nav = useNavigate(),
@@ -80,28 +81,16 @@ export function Auth({ register = false }: { register?: boolean }) {
     <Shell title={register ? "Create account" : "Welcome back"}>
       <div className="auth-layout">
         <div className="auth-intro">
-          <span className="eyebrow">YOUR IDEAS HAVE A HOME HERE</span>
-          <h1>
-            Good things start
-            <br />
-            with a <em>little spark.</em>
-          </h1>
-          <p>
-            Build something you’ve been imagining.
-            <br />
-            We’ll help with the first few thousand pixels.
-          </p>
-          <div className="auth-sample">
-            <StudioSample compact />
-          </div>
+          <h1>Screenshot to React.</h1>
+          <Demo />
         </div>
         <div className="auth-card">
           <Mark />
           <h2>{register ? "Create your workspace" : "Welcome back."}</h2>
           <p>
             {register
-              ? "A fresh canvas for your next great idea."
-              : "Your next idea is right where you left it."}
+              ? "Save projects and export your first component."
+              : "Sign in to continue editing your projects."}
           </p>
           {config?.googleEnabled && (
             <>
@@ -445,7 +434,7 @@ function ScreenshotPreview({
   ) : null;
 }
 export function NewProject() {
-  const { user, config, notify, pendingDrop } = useApp(),
+  const { user, notify, pendingDrop } = useApp(),
     nav = useNavigate(),
     client = useQueryClient();
   const [files, setFiles] = useState<File[]>([]),
@@ -685,16 +674,6 @@ export function NewProject() {
               rows={4}
             />
           </label>
-          {config?.provider === "fake" && (
-            <div className="sample-notice">
-              <Sparkles size={16} />
-              <p>
-                <strong>You’re in sample mode.</strong> The built-in generator
-                returns an example design. Configure Gemini on the server to
-                recreate your own screenshots.
-              </p>
-            </div>
-          )}
           <button
             onClick={create}
             disabled={!file || busy}
@@ -744,7 +723,7 @@ export function NewProject() {
   );
 }
 export function SettingsPage() {
-  const { user, usage, config, notify, endSession } = useApp();
+  const { user, usage, notify, endSession } = useApp();
   const [dialog, setDialog] = useState(false),
     [confirmation, setConfirmation] = useState(""),
     [exporting, setExporting] = useState(false),
@@ -817,12 +796,6 @@ export function SettingsPage() {
             Resets {usage ? new Date(usage.resetsAt).toLocaleString() : ""}.
             Failed and canceled generations don’t use credits.
           </p>
-          {config?.provider === "fake" && (
-            <p className="sample-notice">
-              Sample provider active. A server-side Gemini API key enables real
-              screenshot generation.
-            </p>
-          )}
         </section>
         <section className="settings-card">
           <h2>Your data belongs to you</h2>

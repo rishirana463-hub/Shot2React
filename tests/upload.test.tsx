@@ -40,6 +40,12 @@ function mount(entry = "/app/new") {
   );
 }
 beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   URL.createObjectURL = () => "blob:test";
   URL.revokeObjectURL = () => {};
 });
@@ -103,5 +109,7 @@ it("moves a dropped batch from the library to the upload form and appends furthe
 it.each(["ctrlKey", "metaKey"])("opens new project with %s + K", (modifier) => {
   mount("/app");
   fireEvent.keyDown(window, { key: "k", [modifier]: true });
+  expect(screen.getByLabelText("Search commands")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
   expect(picker()).toBeTruthy();
 });

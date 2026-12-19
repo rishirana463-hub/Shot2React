@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -33,16 +34,18 @@ vi.mock("../apps/web/src/preview", () => ({
 }));
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-async function openWorkspace(mode = "gemini") {
+async function openWorkspace(mode = "gemini", blockedVersion?: number) {
   provider = mode;
   const versions: Version[] = [3, 2, 1].map((n) => ({
     id: String(n),
     version_no: n,
     base_version_no: n === 1 ? null : 1,
     code: "Component " + n,
+    previewCode: n === blockedVersion ? null : undefined,
     options: { typescript: false, responsive: true },
     status: "succeeded",
     instruction: "Request " + n,
@@ -89,6 +92,46 @@ const click = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name }));
 const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+it("drops the old preview immediately and only starts the last version in a burst", async () => {
+  await openWorkspace();
+  vi.useFakeTimers();
+  const select = (number: number) =>
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp("Version " + number) }),
+    );
+  select(2);
+  expect(screen.queryByText("Component 3")).toBeNull();
+  act(() => {
+    vi.advanceTimersByTime(100);
+  });
+  expect(screen.queryByText("Component 2")).toBeNull();
+  select(1);
+  act(() => {
+    vi.advanceTimersByTime(100);
+  });
+  expect(screen.queryByText("Component 2")).toBeNull();
+  expect(screen.queryByText("Component 1")).toBeNull();
+  act(() => {
+    vi.advanceTimersByTime(200);
+  });
+  expect(screen.getByText("Component 1")).toBeTruthy();
+  expect(screen.queryByText("Component 2")).toBeNull();
+});
+
+it("cancels queued previews when the selected source is blocked", async () => {
+  await openWorkspace("gemini", 1);
+  vi.useFakeTimers();
+  fireEvent.click(screen.getByRole("button", { name: /Version 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Version 1/ }));
+  expect(screen.getByText(/failed the current preview checks/)).toBeTruthy();
+  act(() => {
+    vi.advanceTimersByTime(500);
+  });
+  expect(screen.queryByText(/^Component \d$/)).toBeNull();
+  click("Code");
+  expect(screen.getByText("Component 1")).toBeTruthy();
+});
 
 it("sends a bounded keyboard-selected region of the active reference and keeps the prompt on failure", async () => {
   const writes = await openWorkspace();

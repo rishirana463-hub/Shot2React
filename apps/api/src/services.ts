@@ -143,13 +143,15 @@ export async function reserve(
         "LLM_UNAVAILABLE",
         "The studio is at capacity. Please try again tomorrow.",
       );
-    const bases = await tx.query(
-      "SELECT * FROM generations WHERE project_id=$1 AND status='succeeded' ORDER BY version_no DESC",
-      [projectId],
+    const {
+      rows: [base],
+    } = await tx.query(
+      `SELECT version_no,code,files,model,analysis,edit FROM generations
+       WHERE project_id=$1 AND user_id=$2 AND status='succeeded'
+         AND ($3::int IS NULL OR version_no=$3)
+       ORDER BY version_no DESC LIMIT 1`,
+      [projectId, userId, input.baseVersionNo ?? null],
     );
-    const base = input.baseVersionNo
-      ? bases.rows.find((v) => v.version_no === input.baseVersionNo)
-      : bases.rows[0];
     if (input.baseVersionNo && !base)
       throw new ApiError(404, "NOT_FOUND", "Base version not found.");
     const n = await tx.query(

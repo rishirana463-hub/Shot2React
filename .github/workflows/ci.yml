@@ -3,9 +3,12 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16-alpine
@@ -28,13 +31,37 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: npm run lint
       - run: npm run typecheck
+      - run: npm run migrate
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+      - run: npx playwright install --with-deps chromium
+      - name: Allow sandboxed Chromium to create user namespaces
+        run: |
+          if [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]]; then
+            sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          profile playwright-chromium $HOME/.cache/ms-playwright/**/{chrome,chrome-headless-shell} flags=(unconfined) {
+            userns,
+          }
+          EOF
+          fi
       - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
+      - run: npm run eval:smoke
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
-          path: playwright-report
+          name: browser-reports
+          path: |
+            playwright-report
+            eval/results
+          if-no-files-found: ignore
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --file apps/api/Dockerfile --tag shot2react-api:ci .

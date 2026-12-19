@@ -656,6 +656,74 @@ describe("Project and generation API (real PostgreSQL)", () => {
     return id;
   }
 
+  it("reuses only the selected project's matching full-reference analysis", async () => {
+    const user = await account();
+    const a = await project(user.cookie),
+      b = await project(user.cookie);
+    const id = await seed(
+      user.id,
+      a.id,
+      1,
+      "succeeded",
+      new Date(Date.now() - 86_400_000),
+    );
+    const analysis = {
+      layoutTree: [{ id: "header", parent: "", layout: "grid" }],
+      sections: ["header"],
+      colors: ["#abcdef"],
+      fonts: ["Arial"],
+      spacingScale: [],
+      radii: [],
+      shadows: [],
+      icons: [],
+      copy: [],
+      interactiveElements: [],
+      breakpoints: [],
+    };
+    await db.query("UPDATE generations SET analysis=$1,model=$2 WHERE id=$3", [
+      analysis,
+      config.LLM_MODEL,
+      id,
+    ]);
+    const provider = await import("../apps/api/src/llm");
+    const spy = vi
+      .spyOn(provider, "generate")
+      .mockImplementation(async function* () {
+        yield {
+          type: "delta" as const,
+          text: "export default function App(){return <main/>}",
+        };
+      });
+    const run = (projectId: string, baseVersionNo?: number) =>
+      request(app)
+        .post(`/api/projects/${projectId}/generations`)
+        .set("Cookie", user.cookie)
+        .send({ ...body, baseVersionNo, analysis: { unsafe: true } })
+        .expect(200);
+    try {
+      await run(a.id, 1);
+      await run(b.id);
+      await db.query("UPDATE generations SET model='previous' WHERE id=$1", [
+        id,
+      ]);
+      await run(a.id, 1);
+      await db.query("UPDATE generations SET model=$1,edit=$2 WHERE id=$3", [
+        config.LLM_MODEL,
+        { region: { index: 1 } },
+        id,
+      ]);
+      await run(a.id, 1);
+      expect(spy.mock.calls.map(([input]) => input.analysis)).toEqual([
+        analysis,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps today's credits spent after deleting a project, excluding restores, old and failed attempts", async () => {
     const user = await account();
     const p = await project(user.cookie);

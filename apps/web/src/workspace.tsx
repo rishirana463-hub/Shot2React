@@ -50,7 +50,7 @@ import { SSEParser } from "@shot2react/shared";
 import { Shell, Modal, Loading, ErrorMessage, Empty } from "./components";
 import { useApp } from "./context";
 import { api, json, copy, date } from "./lib";
-const Preview = lazy(() => import("./preview"));
+import { PreviewPane } from "./PreviewPane";
 const ExportDialog = lazy(() => import("./ExportDialog"));
 export function Workspace() {
   const { projectId } = useParams();
@@ -797,18 +797,16 @@ function ProjectWorkspace() {
                   className="preview-device"
                   style={{ width: viewport, flexShrink: 0 }}
                 >
-                  <Suspense fallback={<Loading />}>
-                    <Preview
-                      key={version.id}
-                      code={
-                        version.previewCode === undefined
-                          ? version.code
-                          : version.previewCode
-                      }
-                      typescript={version.options.typescript}
-                      onError={handlePreviewError}
-                    />
-                  </Suspense>
+                  <PreviewPane
+                    key={version.id}
+                    code={
+                      version.previewCode === undefined
+                        ? version.code
+                        : version.previewCode
+                    }
+                    typescript={version.options.typescript}
+                    onError={handlePreviewError}
+                  />
                 </div>
               </div>
             </div>

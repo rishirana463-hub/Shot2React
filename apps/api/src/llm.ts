@@ -40,11 +40,24 @@ export default function App() {
   </main>;
 }`;
 }
+export class RendererUnavailable extends Error {
+  constructor() {
+    super(
+      "High fidelity needs a sandboxed browser. Try Fast mode. No credit used.",
+    );
+  }
+}
 export async function* generate(
   input: ProviderInput,
 ): AsyncGenerator<GenerationEvent> {
   input.signal.throwIfAborted();
   if (config.LLM_PROVIDER === "fake") return yield* generateBaseline(input);
+  if (input.options.fidelity === "high") {
+    yield { type: "stage", text: "Checking the visual renderer" };
+    const { rendererAvailable } = await import("./visual.js");
+    if (!(await rendererAvailable())) throw new RendererUnavailable();
+    input.signal.throwIfAborted();
+  }
   const { generateProject } = await import("./pipeline.js");
   yield* generateProject(input, new GeminiProvider());
 }

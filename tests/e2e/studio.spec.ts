@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
+import sharp from "sharp";
 
 test("a mobile creator uploads two states, names a version, compares and undoes on desktop", async ({
   page,
@@ -66,11 +67,25 @@ test("a mobile creator uploads two states, names a version, compares and undoes 
   await expect(page.locator(".version-item")).toContainText("Shop");
   await expect(page.locator(".toast")).toHaveCSS("position", "fixed");
   await expect(page.locator(".preview-device")).toHaveCSS("width", "375px");
+  const preview = page.frameLocator(".sp-preview iframe");
   await expect(
-    page
-      .frameLocator(".sp-preview iframe")
-      .getByRole("heading", { name: /Good things/ }),
-  ).toBeVisible({ timeout: 60000 });
+    preview.getByRole("heading", { name: /Good things/ }),
+  ).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(preview.getByRole("main")).toHaveCSS(
+    "background-color",
+    "rgb(244, 243, 235)",
+  );
+  // The iframe's DOM can be ready while Sandpack's white loading overlay is still painted.
+  await expect(page.locator(".sp-preview .sp-overlay")).toBeHidden();
+  await expect
+    .poll(async () => {
+      const shot = await page.locator(".sp-preview iframe").screenshot();
+      const pixels = await sharp(shot).greyscale().raw().toBuffer();
+      return pixels.filter((value) => value < 120).length;
+    })
+    .toBeGreaterThan(1000);
   await page.screenshot({
     path: info.outputPath("mobile-workspace.png"),
     fullPage: true,

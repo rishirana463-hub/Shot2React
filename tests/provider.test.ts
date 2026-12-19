@@ -9,7 +9,8 @@ vi.mock("../apps/api/src/config", () => ({
   },
 }));
 const scoreVisual = vi.hoisted(() => vi.fn());
-vi.mock("../apps/api/src/visual", () => ({ scoreVisual }));
+const rendererAvailable = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../apps/api/src/visual", () => ({ scoreVisual, rendererAvailable }));
 afterEach(() => {
   vi.unstubAllGlobals();
   scoreVisual.mockReset();
@@ -110,6 +111,15 @@ async function run(overrides: Partial<ProviderInput> = {}) {
   };
 }
 
+it("checks sandbox availability before billing a high-fidelity request", async () => {
+  rendererAvailable.mockResolvedValueOnce(false);
+  const requests = model(analysis);
+  await expect(
+    run({ options: { ...input.options, fidelity: "high" } }),
+  ).rejects.toThrow(/Fast mode/);
+  expect(requests).toHaveLength(0);
+});
+
 it("uses the image, analysis, plan and critique and streams only the checked final component", async () => {
   const requests = model(analysis, plan, project("Draft"), {
     issues: ["Wrong title"],
@@ -206,6 +216,29 @@ it("bounds visual correction to two additional attempts and preserves the best r
   expect(result.artifact?.score).toBe(0.8);
   expect(result.code).toContain("Closest");
 }, 15000);
+
+it("keeps intentional refinements when later passes restore the original screenshot", async () => {
+  model(analysis, plan, project("Original"), approved);
+  const previous = await run();
+  scoreVisual
+    .mockResolvedValueOnce({ score: 0.75, feedback: "Heading differs" })
+    .mockResolvedValueOnce({ score: 1, feedback: "Original" });
+  model(
+    plan,
+    project("New title"),
+    { issues: ["Heading differs"], ...project("Original") },
+    project("Original"),
+  );
+  const result = await run({
+    instruction: "Change the heading to New title",
+    currentCode: previous.code,
+    currentFiles: previous.artifact?.files,
+    analysis,
+    options: { ...input.options, fidelity: "high" },
+  });
+  expect(result.code).toContain("New title");
+  expect(result.artifact?.score).toBe(0.75);
+}, 20_000);
 
 it("rejects malformed analysis without falling back to sample code", async () => {
   const requests = model({ layoutTree: "unstructured" });

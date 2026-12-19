@@ -1,5 +1,4 @@
 import React from "react";
-import { MotionConfig } from "framer-motion";
 import ReactDOM from "react-dom/client";
 import {
   BrowserRouter,
@@ -11,15 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppProvider, useApp } from "./context";
 import { Loading, Shell, ErrorMessage, Empty } from "./components";
-import {
-  Home,
-  Auth,
-  Library,
-  NewProject,
-  SettingsPage,
-  SharedPage,
-} from "./pages";
-import { Workspace } from "./workspace";
+import { Home } from "./Home";
 import "./styles.css";
 import "@fontsource/dm-sans/400.css";
 import "@fontsource/dm-sans/500.css";
@@ -30,6 +21,19 @@ import "@fontsource/dm-mono/500.css";
 import "@fontsource/playfair-display/500.css";
 import "@fontsource/playfair-display/600.css";
 import "@fontsource/playfair-display/500-italic.css";
+
+function loadPage<Page extends keyof typeof import("./pages")>(name: Page) {
+  return React.lazy(async () => ({ default: (await import("./pages"))[name] }));
+}
+const Auth = loadPage("Auth");
+const Library = loadPage("Library");
+const NewProject = loadPage("NewProject");
+const SettingsPage = loadPage("SettingsPage");
+const SharedPage = loadPage("SharedPage");
+const Workspace = React.lazy(async () => ({
+  default: (await import("./workspace")).Workspace,
+}));
+
 const client = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 20000, refetchOnWindowFocus: false, retry: 1 },
@@ -157,16 +161,16 @@ function App() {
 }
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <MotionConfig reducedMotion="user">
-      <ErrorBoundary>
-        <QueryClientProvider client={client}>
-          <BrowserRouter>
-            <AppProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={client}>
+        <BrowserRouter>
+          <AppProvider>
+            <React.Suspense fallback={<Loading />}>
               <App />
-            </AppProvider>
-          </BrowserRouter>
-        </QueryClientProvider>
-      </ErrorBoundary>
-    </MotionConfig>
+            </React.Suspense>
+          </AppProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </React.StrictMode>,
 );

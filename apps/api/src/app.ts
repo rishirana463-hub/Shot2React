@@ -27,9 +27,10 @@ import { config, dataDir, root, estimatedCost } from "./config.js";
 import { PgSessionStore, type Database } from "./db.js";
 import { ApiError, owned, reserve, usage } from "./services.js";
 import { getImage } from "./storage.js";
+import { frame, sendFrame } from "./stream.js";
 import { mediaLinks } from "./media-links.js";
 import { reportFailure, type ErrorTracker } from "./telemetry.js";
-import { generate, type GenerationEvent } from "./llm.js";
+import { generate, RendererUnavailable, type GenerationEvent } from "./llm.js";
 import { validateCode } from "./validator.js";
 import { listProjects } from "./projects.js";
 import {
@@ -741,20 +742,19 @@ export async function createApp(db: Database, track?: ErrorTracker) {
       });
       const closed = () => res.destroyed || res.writableEnded;
       if (!closed()) res.flushHeaders();
-      const send = (event: string, data: unknown) => {
-        if (!closed())
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      const finish = (event: string, data: unknown) => {
+        if (!closed()) res.end(frame(event, data));
       };
       if (reserved.replay) {
-        if (closed()) return;
-        send("done", {
+        return finish("done", {
           id: reserved.id,
           code: reserved.code,
           versionNo: reserved.versionNo,
         });
-        return res.end();
       }
       const controller = new AbortController();
+      const send = (event: string, data: unknown) =>
+        sendFrame(res, controller.signal, event, data);
       activeStreams.set(req.params.id!, controller);
       const started = Date.now();
       let completed = false,
@@ -773,12 +773,11 @@ export async function createApp(db: Database, track?: ErrorTracker) {
       };
       resetWatchdog();
       const heartbeat = setInterval(() => {
-        if (!res.destroyed) res.write(": heartbeat\n\n");
+        if (!closed() && !res.writableNeedDrain) res.write(": heartbeat\n\n");
       }, 10000);
       res.on("close", () => {
         if (!completed) controller.abort();
       });
-      send("start", { versionNo: reserved.versionNo });
       let promptTokens: number | null = null;
       let completionTokens: number | null = null;
       const cost = () =>
@@ -787,7 +786,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
           : estimatedCost(promptTokens, completionTokens);
       try {
         if (closed()) controller.abort();
-        controller.signal.throwIfAborted();
+        await send("start", { versionNo: reserved.versionNo });
         const referenceInput = await generationReferences(
           reserved.project.image_key,
           extra,
@@ -796,11 +795,18 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         let raw = "";
         let artifact:
           Extract<GenerationEvent, { type: "artifact" }> | undefined;
-        send("reset", {});
+        await send("reset", {});
         for await (const event of generate({
           ...referenceInput,
           currentCode: reserved.base?.code,
           currentFiles: reserved.base?.files,
+          // References are immutable within this project. Never accept a cache
+          // supplied in the request, or borrow another version's edited tokens.
+          analysis:
+            reserved.base?.model === config.LLM_MODEL &&
+            !reserved.base.edit?.region
+              ? (reserved.base.analysis ?? undefined)
+              : undefined,
           options: input.options,
           signal: controller.signal,
         })) {
@@ -810,10 +816,10 @@ export async function createApp(db: Database, track?: ErrorTracker) {
               raw += event.text;
               if (Buffer.byteLength(raw) > 120 * 1024)
                 throw new Error("Generated component is too large.");
-              send("delta", { text: event.text });
+              await send("delta", { text: event.text });
               break;
             case "stage":
-              send("stage", { text: event.text });
+              await send("stage", { text: event.text });
               break;
             case "usage":
               promptTokens = event.promptTokens;
@@ -852,16 +858,27 @@ export async function createApp(db: Database, track?: ErrorTracker) {
           ]);
         });
         completed = true;
-        send("done", { id: reserved.id, code, versionNo: reserved.versionNo });
-      } catch {
+        finish("done", {
+          id: reserved.id,
+          code,
+          versionNo: reserved.versionNo,
+        });
+      } catch (error) {
         const canceled = controller.signal.aborted && !timedOut;
+        const failureCode = timedOut
+          ? "TIMEOUT"
+          : canceled
+            ? "CANCELED"
+            : error instanceof RendererUnavailable
+              ? "RENDERER_UNAVAILABLE"
+              : "GENERATION_FAILED";
         if (!canceled)
           reportFailure(req, track, "generation", timedOut ? 504 : 500);
         await db.query(
           "UPDATE generations SET status=$1,error_code=$2,prompt_tokens=$5,completion_tokens=$6,estimated_usd=$7 WHERE id=$3 AND status=$4",
           [
             canceled ? "canceled" : "failed",
-            timedOut ? "TIMEOUT" : canceled ? "CANCELED" : "GENERATION_FAILED",
+            failureCode,
             reserved.id,
             "streaming",
             promptTokens,
@@ -869,13 +886,15 @@ export async function createApp(db: Database, track?: ErrorTracker) {
             cost(),
           ],
         );
-        send("error", {
-          code: timedOut ? "TIMEOUT" : "GENERATION_FAILED",
+        finish("error", {
+          code: failureCode,
           message: canceled
             ? "Generation canceled. No credit used."
             : timedOut
               ? "The AI took too long. Please retry. No credit used."
-              : "Generation could not complete. Please retry. No credit used.",
+              : error instanceof RendererUnavailable
+                ? error.message
+                : "Generation could not complete. Please retry. No credit used.",
         });
       } finally {
         req.log.info(
@@ -892,8 +911,9 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         clearTimeout(timeout);
         clearTimeout(watchdog!);
         clearInterval(heartbeat);
-        activeStreams.delete(req.params.id!);
-        res.end();
+        if (activeStreams.get(req.params.id!) === controller)
+          activeStreams.delete(req.params.id!);
+        if (!closed()) res.end();
       }
     }),
   );

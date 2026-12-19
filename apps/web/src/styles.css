@@ -457,6 +457,21 @@ a {
   box-shadow: 0 16px 38px #708a7021;
   overflow: hidden;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .shot-card,
+  .result-card {
+    animation: showcase-in 450ms ease-out backwards;
+  }
+  .result-card {
+    animation-delay: 150ms;
+  }
+}
+@keyframes showcase-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
 .window-bar {
   height: 39px;
   padding: 0 13px;

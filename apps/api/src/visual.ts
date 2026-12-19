@@ -49,6 +49,26 @@ function capture(
   });
 }
 
+// Probe with a trusted component before starting a paid model request. Share
+// concurrent probes and let the host recover from temporary launch failures.
+let probe: Promise<boolean> | undefined;
+export function rendererAvailable() {
+  return (probe ??= capture(
+    "export default function App(){return <main/>}",
+    32,
+    32,
+    AbortSignal.timeout(20_000),
+  ).then(
+    () => true,
+    () => {
+      setTimeout(() => {
+        probe = undefined;
+      }, 60_000).unref();
+      return false;
+    },
+  ));
+}
+
 export async function scoreVisual(
   image: Buffer,
   code: string,

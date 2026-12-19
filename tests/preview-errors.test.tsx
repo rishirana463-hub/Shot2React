@@ -34,6 +34,7 @@ const sandbox = vi.hoisted(() => {
 vi.mock("@codesandbox/sandpack-react", () => ({
   useSandpack: () => ({ sandpack: sandbox.state, listen: sandbox.listen }),
   SandpackProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SandpackLayout: ({ children }: { children: ReactNode }) => <>{children}</>,
   SandpackPreview: () => <div>Isolated preview fixture</div>,
 }));
 vi.mock("../apps/web/src/context", () => ({

@@ -39,7 +39,7 @@ export type DesignTokens = z.infer<typeof tokensSchema>;
 export const generationSchema = z
   .object({
     instruction: z.string().trim().max(1000).default(""),
-    baseVersionNo: z.number().int().positive().optional(),
+    baseVersionNo: z.number().int().positive().max(2147483647).optional(),
     options: optionsSchema.prefault({}),
     region: regionSchema.optional(),
     tokens: tokensSchema.optional(),
@@ -101,7 +101,7 @@ export function validateImage(file: { size: number; type: string }) {
 export class SSEParser {
   private buffer = "";
   push(chunk: string): Array<{ event: string; data: any }> {
-    this.buffer += chunk.replace(/\r\n/g, "\n");
+    this.buffer = (this.buffer + chunk).replace(/\r\n/g, "\n");
     const frames = this.buffer.split("\n\n");
     this.buffer = frames.pop() || "";
     return frames.flatMap((frame) => {

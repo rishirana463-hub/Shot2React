@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent, Suspense, lazy } from "react";
+import { useRef, useState, type PointerEvent } from "react";
 import { Crop, ExternalLink, ImagePlus, Palette, X } from "lucide-react";
 import { diffLines } from "diff";
 import type {
@@ -7,8 +7,8 @@ import type {
   Region,
   Version,
 } from "@shot2react/shared";
-import { Modal, Loading } from "./components";
-const Preview = lazy(() => import("./preview"));
+import { Modal } from "./components";
+import { PreviewPane } from "./PreviewPane";
 
 type Bounds = Omit<Region, "index">;
 const percent = (value: number) => Math.round(value * 100);
@@ -486,12 +486,10 @@ export function Comparison({ left, right }: { left: Version; right: Version }) {
                 role="group"
                 aria-label={"Version " + v.version_no}
               >
-                <Suspense fallback={<Loading />}>
-                  <Preview
-                    code={v.previewCode === undefined ? v.code : v.previewCode}
-                    typescript={v.options.typescript}
-                  />
-                </Suspense>
+                <PreviewPane
+                  code={v.previewCode === undefined ? v.code : v.previewCode}
+                  typescript={v.options.typescript}
+                />
               </div>
             ))}
           </div>

@@ -144,8 +144,9 @@ export async function* generateProject(
     return schema.parse(JSON.parse(raw));
   }
 
-  const analysis = input.analysis
-    ? design.parse(input.analysis)
+  const cached = design.safeParse(input.analysis);
+  const analysis = cached.success
+    ? cached.data
     : yield* ask(
         "Analyzing layout and typography",
         design,
@@ -222,6 +223,12 @@ export async function* generateProject(
     { task, analysis, decomposition, current },
   );
   let best = yield* check(draft);
+  // A requested edit can deliberately reduce the match to the reference.
+  // Never reward a later pass for reverting the entire checked change.
+  const undoesEdit = (code: string) =>
+    Boolean(input.instruction.trim()) &&
+    best.code !== input.currentCode &&
+    code === input.currentCode;
   input.onDraft?.("generated", best.code);
   const review = yield* ask(
     "Reviewing against the screenshot",
@@ -229,7 +236,10 @@ export async function* generateProject(
     "Compare the implementation to the images and request. Identify visual, content, interaction and accessibility discrepancies. Return every file in full with fixes, or an empty files list if correct.",
     { task, analysis, files: best.files },
   );
-  if (review.files.length) best = yield* check(review);
+  if (review.files.length) {
+    const reviewed = yield* check(review);
+    if (!undoesEdit(reviewed.code)) best = reviewed;
+  }
   input.onDraft?.("reviewed", best.code);
 
   let score: number | undefined;
@@ -259,6 +269,7 @@ export async function* generateProject(
         { task, analysis, feedback: measurement.feedback, files: best.files },
       );
       candidate = yield* check(correction);
+      if (undoesEdit(candidate.code)) break;
     }
   }
   signal.throwIfAborted();

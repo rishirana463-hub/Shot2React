@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import {
+  SandpackLayout,
   SandpackProvider,
   SandpackPreview,
   useSandpack,
@@ -70,17 +71,10 @@ export default function Preview({
   typescript = false,
   onError,
 }: {
-  code: string | null;
+  code: string;
   typescript?: boolean;
   onError?: (error: string) => void;
 }) {
-  if (!code)
-    return (
-      <p role="status">
-        This version failed the current preview checks. You can still review its
-        source in Code.
-      </p>
-    );
   return (
     <SandpackProvider
       template={typescript ? "react-ts" : "react"}
@@ -99,13 +93,17 @@ export default function Preview({
       }}
     >
       <PreviewErrorListener onError={onError} />
-      <SandpackPreview
-        showOpenInCodeSandbox={false}
-        showOpenNewtab={false}
-        showRefreshButton={false}
-        showNavigator={false}
-        style={{ height: "100%", minHeight: 580 }}
-      />
+      {/* Layout supplies Sandpack's lazy observer anchor. Without it StrictMode
+          can start two clients and strand the first client's loading overlay. */}
+      <SandpackLayout style={{ border: 0, borderRadius: 0 }}>
+        <SandpackPreview
+          showOpenInCodeSandbox={false}
+          showOpenNewtab={false}
+          showRefreshButton={false}
+          showNavigator={false}
+          style={{ height: "100%", minHeight: 580 }}
+        />
+      </SandpackLayout>
     </SandpackProvider>
   );
 }

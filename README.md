@@ -1,148 +1,85 @@
 # Shot2React
 
-### From screenshot to React. Refine it, share it, make it yours.
-
 [![CI](https://github.com/rishirana463-hub/Shot2React/actions/workflows/ci.yml/badge.svg)](https://github.com/rishirana463-hub/Shot2React/actions/workflows/ci.yml)
-![React 18](https://img.shields.io/badge/React-18-149eca?logo=react&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169e1?logo=postgresql&logoColor=white)
 
-Shot2React turns UI screenshots into React + Tailwind components with streaming AI generation, a live preview, and a version history you can return to. Upload a design, refine it in plain language, share a read-only preview, or download a runnable Vite project.
+Shot2React helps designers and developers turn screenshots into editable React and Tailwind projects. A creator can upload several states of a screen, ask for a targeted change, compare two versions, and take the result into a Vite or Next.js project.
 
-Built for frontend learners exploring how interfaces work, freelancers turning mockups into prototypes, and product teams testing ideas.
-
-[Quick start](#run-locally) · [Features](#features) · [Architecture](#architecture) · [Testing](#verification) · [Deployment](#deploy-vercel-web--render-api)
+**Local status** — Without a Gemini key you get a clearly marked sample component. Its layout is fixed, so different screenshots can give the same result. A configured key selects Gemini even if an old configuration specifies the sample provider. The [verification record](docs/verification.md) separates local test evidence from outstanding model and deployment checks.
 
 ![Shot2React landing page](docs/screenshot.png)
 
-> **Project status:** Runs locally in sample mode without an API key. Real screenshot generation requires a Gemini API key. Deployment configuration is included; no hosted demo is currently published. See the [verification record](docs/verification.md) for tested behavior and remaining infrastructure checks.
-
 ## Run locally
 
-**Prerequisites:** Node.js 22 or newer and npm. Docker is optional; the default local setup uses embedded PostgreSQL and private disk storage.
-
-```sh
-git clone https://github.com/rishirana463-hub/Shot2React.git
-cd Shot2React
-npm ci
-npm run dev
-```
-
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The default local provider is `fake`, so the sample mode works without an API key. Set `LLM_PROVIDER=gemini` and `LLM_API_KEY` in `.env` to enable screenshot-aware Gemini generation. Local data is persisted in `.data/` (a small embedded Postgres database and image store); production can use `DATABASE_URL` and S3-compatible storage.
-
-Create an account, choose **New project**, and upload a PNG, JPG, or WebP screenshot. Sample mode returns a preset component so you can explore preview, versions, sharing, and export before configuring AI.
-
-To enable real generation, copy `.env.example` to `.env`, set the following values, and restart the server:
-
-```dotenv
-LLM_PROVIDER=gemini
-LLM_MODEL=gemini-2.5-flash
-LLM_API_KEY=your-provider-key
-```
-
-Keep `.env` private. The browser never receives the provider key. [`.env.example`](.env.example) documents optional Google OAuth, database, storage, and quota settings.
-
-Useful checks:
-
-```sh
-npm run typecheck
-npm test
-npm run build
-```
-
-FR-06 / FR-08 tests run with `npm test`. They launch an isolated real PostgreSQL server locally (no Docker needed), or use `TEST_DATABASE_URL` in CI. A generated schema keeps fixtures separate from existing tables. The concurrency test sends 10 parallel generation requests across two API instances and asserts exactly 4 complete, with all remaining requests rejected by the daily quota. Additional checks cover the user-row lock, daily window, failed/canceled quota release, stale cleanup, library search/rename/delete, thumbnails, pagination, and the usage UI.
-
-Quota reservation locks the user row, counts `streaming` and `succeeded` rows in the UTC day, and inserts the reservation in one `READ COMMITTED` transaction. A separate lock protects the global cap. Cleanup runs at startup and every minute; only `streaming` rows older than five minutes become `failed`. `/api/me` returns `{user, usage: {used, limit, resetsAt}}`; `UsageMeter` refreshes during generation, periodically, on window focus, and at the daily reset. The project library uses private image URLs and automatically refreshes saved changes.
-
-## Features
-
-- Email/password auth with persistent server-side sessions and optional Google OAuth.
-- PNG, JPG, and WebP upload by picker, drag-and-drop, or paste, with magic-byte validation, decoding, EXIF rotation, downscaling, and private storage.
-- Streaming generation and cancellation, transactional daily quota reservation, stale-generation cleanup, repair retry, and server-side AST safety validation.
-- Sandpack preview in a cross-origin iframe, preview/code tabs, 375/768/1280px viewports, light/dark preview backgrounds, compile/runtime-error “Fix with AI”, and feedback.
-- Project library with search, rename, delete, version timeline, diff, restore, share/revoke, read-only public pages, reports, and Vite starter export.
-
-Generated code remains untrusted. It is never executed by the API, and the API only permits the React/lucide imports and browser-safe subset needed by the isolated preview.
-
-## Demo
-
-![Demo GIF placeholder: upload, generate, refine, and share](docs/demo-placeholder.svg)
-
-Replace this placeholder with `docs/demo.gif` showing upload → streamed generation → preview → refinement → sharing.
-
-## Architecture
-
-| Layer | Technologies |
-|---|---|
-| Frontend | React, TypeScript, Vite, Tailwind CSS, TanStack Query, Framer Motion |
-| Preview and export | Sandpack, JSZip, line-level version diffs |
-| API | Express, Zod, streaming SSE, Argon2id sessions |
-| Data | PostgreSQL, Prisma migrations, S3-compatible object storage |
-| AI | Gemini provider adapter and deterministic sample provider |
-| Quality | Vitest, Supertest, Playwright, axe-core, esbuild, pixelmatch |
-
-```text
-apps/web/         React application and ZIP export
-apps/api/         Authentication, generation, storage, migrations
-packages/shared/ Request schemas and streaming utilities
-tests/           Unit, PostgreSQL integration, and browser tests
-eval/            20 screenshot cases and evaluation runner
-docs/            Security review and verification evidence
-```
-
-```mermaid
-flowchart LR
-  Browser[React / Vite on Vercel] -->|same-origin /api rewrite|API[Express on Render]
-  Browser -->|isolated preview|Sandpack[Cross-origin Sandpack iframe]
-  API -->|sessions, quota locks, versions|DB[(Managed PostgreSQL)]
-  API -->|private screenshots|Storage[(S3-compatible bucket)]
-  API -->|image + instructions|Model[Gemini]
-  Model -->|streamed source|API
-  API -->|SSE|Browser
-  Cleanup[Every-minute cleanup] --> DB
-  Cleanup -->|retry object deletions|Storage
-```
-
-`apps/web` contains the application and client ZIP export. `apps/api` owns authentication, private storage, generation and validation. `packages/shared` holds request schemas and SSE parsing. Prisma manages release migrations; runtime SQL uses `pg` to make row locking explicit. Local development bootstraps the same migration SQL in embedded PostgreSQL. Generated code executes only in a browser preview, never in the API process.
-
-Repairs use the same iteration endpoint and preserve the original version. Restore also inserts a new version. Generation format, responsive option and instructions remain attached to each version. Diff accepts two version selections; viewport/background controls do not call the generator. Ratings are upserted per user/generation. Shares are pinned to a successful version and expose only `{code,title,createdAt}`; revocation and reports are supported.
-
-Account and project deletion first commit database removal and a durable storage-deletion record, then remove image objects. Storage failures are retried by the minute cleanup job. A pending deletion response does not restore access to deleted data. Backups remain subject to the infrastructure provider's retention policy.
-
-## Verification
-
-Use Node 22 or newer. Install browser dependencies once:
+Use a current Node.js 22 LTS release (22.13 or newer) and npm. In the repository root run
 
 ```sh
 npm ci
 npx playwright install chromium
+npm run dev
+```
+
+Open [the studio](http://127.0.0.1:5173). Vite proxies `/api` to Express on port 3001. PGlite keeps the local database in `.data/postgres` and the local object store uses `.data/images`. Run one local API against this directory at a time. Chromium is needed by visual comparison and the browser test suite.
+
+To enable screenshot generation, create an ignored root `.env` using [.env.example](.env.example) as the variable list. Set `LLM_API_KEY` privately, choose `LLM_PROVIDER=gemini` to fail startup if the key is missing, and restart. Leave `SESSION_SECRET` unset locally to generate a private one on disk, or choose a unique random value. Keep API secrets out of Vite and browser code.
+
+**Optional seed** — Before starting the server, set a local `SEED_PASSWORD` (10–128 characters) and run `npm run seed`. Sign in as `sample@example.test`. The seed creates a sample project with one version and consumes one local daily credit. Existing accounts stay unchanged. It declines production, external databases, private buckets and real providers.
+
+## Creator workflow
+
+1. Create an account and start a project with **Ctrl/⌘ K**. Select, paste or drop up to four PNG, JPEG or WebP screenshots, each up to 5 MiB. The first sets the comparison view. Additional images describe related pages or states.
+2. Choose JSX or TSX. **Fast** runs analysis, planning, generation, static checks and self-review. **High fidelity** also compares offline browser renders with the primary screenshot. Its first use checks for a sandboxed Chromium worker before contacting Gemini.
+3. Inspect the preview at 375, 768 or 1280 pixels and switch between source files. Ask for changes in chat, use a quick suggestion or retry with a reported compile or runtime error. In Gemini mode you can mark a region on a particular screenshot or edit detected fonts and colors. For a multi-file region edit only one planned module is replaced. Shared component edits can still affect multiple locations.
+4. Name a version or compare two versions side by side. Undo and restore append a version and preserve history. They cost no generation credit.
+5. Share a read-only version, revoke it, or download its source. Vite and Next.js Pages Router archives include package scripts, Tailwind, ESLint, a README and an environment example. The explicit StackBlitz action sends the project source to a third party. Review generated code before running, uploading or publishing it.
+6. Settings exports your profile, generation history, feedback, share metadata and private WebP files in a ZIP. The browser assembles the download in memory. Account deletion requires typing `DELETE`.
+
+## How the project works
+
+| Location | Responsibility |
+| --- | --- |
+| [apps/web](apps/web/src) | React, Vite, TanStack Query, Tailwind, responsive studio, isolated Sandpack preview and client-side ZIP export |
+| [apps/api](apps/api/src) | Express routes, sessions, image processing, generation, storage, usage and cleanup |
+| [packages/shared](packages/shared/src) | Zod schemas, typed project and version data, and SSE parser |
+| [Prisma migrations](apps/api/prisma/migrations) | Additive SQL for PostgreSQL and local PGlite |
+| [eval](eval/README.md) and [evals](evals) | Twenty original screenshot cases and the paired evaluation runner |
+| [tests](tests) | Vitest, real PostgreSQL API tests, Playwright workflows, axe and exported starter checks |
+
+The private generation endpoint reserves a quota slot in a PostgreSQL transaction. User and global locks protect the daily limits, which default to 10 per user and 1,000 overall. A stable UUID in `Idempotency-Key` lets the browser recover a completed request without buying another generation. Usage includes running and successful generations, excludes restores, and resets at midnight UTC. Deleting a project preserves the day’s charges. The cleanup job expires stale reservations and retries storage deletions every minute.
+
+The [model adapter](apps/api/src/model.ts) streams structured responses to the [pipeline](apps/api/src/pipeline.ts). A matching full-reference analysis can be reused from the selected private version. The generator creates modules, checks imports and syntax, runs ESLint and TypeScript, and bundles a standalone component for preview. It can attempt two diagnostic repairs. Self-review and up to two visual corrections preserve the highest measured visual score after review, stopping at a plateau. Small visual changes may still conflict with a requested edit. The SSE response sends stage updates during generation and source chunks after validation. A slow client pauses the producer.
+
+High-fidelity scoring uses a separate worker and sandboxed browser. Generated code never executes in the API process. The interactive preview uses a cross-origin Sandpack iframe and needs Sandpack and Tailwind CDN connectivity. [Security notes](docs/security-review.md) explain what leaves the application and which controls depend on the hosts.
+
+## Verification and evaluation
+
+```sh
+npm run lint
 npm run typecheck
 npm test
-npm run test:e2e
 npm run build
+npm run eval:smoke
+npm run test:e2e
 npm audit --audit-level=high
 ```
 
-The PostgreSQL suite executes the actual `apps/api/release.mjs` migration command twice against an isolated schema, then tests concurrent quotas, ownership on every scoped route, private thumbnails, share pinning/revocation, restore, ratings and complete account deletion including a simulated storage outage. Browser checks cover core pages with axe WCAG 2.1 AA rules, dialog focus return, preview widths, separate-origin cookie/storage protection, logged-out sharing, and rendered output. ZIP tests extract both JSX and TSX starters into temporary directories, run `npm install`, `npm run build` and `npm run dev`, and assert rendered text and Tailwind styling. Automated accessibility checks supplement, rather than replace, manual assistive-technology testing.
+Tests start an isolated PostgreSQL server or use an isolated schema in `TEST_DATABASE_URL`. The migration test runs the release script twice. End-to-end tests use an independent sample-mode API and install generated starter dependencies in temporary directories. On constrained machines, run `npm test -- --maxWorkers=1` and run browser checks separately.
 
-See [the line-by-line security review](docs/security-review.md) for implementation evidence and infrastructure checks. CI includes the PostgreSQL service, audit, typecheck, tests, build and browser checks; Dependabot is configured weekly.
+With a real key, `npm run eval -- --case mobile-shop` checks one case and `npm run eval -- --compare` runs the paired corpus. These calls consume provider quota. See [the evaluation guide](eval/README.md), [sample harness results](docs/evals/2026-12-19.md) and [change log](CHANGELOG.md). Standard estimated usage for the default model uses the [Gemini pricing table](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite). Set both per-million token rates for a different model or agreement. A missing rate gives an unknown estimate.
 
-## Evaluation
+## Deploy to Vercel and Render
 
-```sh
-node --import tsx eval/fixtures.ts
-npm run eval -- --provider gemini --prompt v1
-```
+The [Render blueprint](render.yaml) specifies a single paid Starter API instance. No service is created by local builds. Keep one API replica while IP rate limits use process memory. The browser reaches Render through a same-origin Vercel rewrite.
 
-Configure `LLM_API_KEY` privately in `.env` before running the real provider. The [evaluation guide](eval/README.md) explains the original 20-case fixture set, pixel comparison, metrics and 90% compile gate. Results live in `eval/results/`. The available sample-provider smoke run compiled and rendered 20/20 cases; those results are harness verification and are **not real-model quality numbers**. The real-provider run is pending credentials.
+| Where | Required settings |
+| --- | --- |
+| Render | `NODE_ENV=production`, HTTPS `WEB_ORIGIN` set to the frontend origin without a trailing slash, a unique `SESSION_SECRET` of at least 32 characters and managed `DATABASE_URL` |
+| Render | `LLM_PROVIDER=gemini`, `LLM_MODEL=gemini-3.5-flash-lite`, `LLM_API_KEY`, and the quota limits in [.env.example](.env.example) |
+| Render | Private `STORAGE_BUCKET`, S3-compatible `STORAGE_ENDPOINT`, `STORAGE_ACCESS_KEY_ID` and `STORAGE_SECRET_ACCESS_KEY`. Limit access to the application bucket. |
+| Vercel | Set `RENDER_API_ORIGIN` to the API service’s actual HTTPS origin under `onrender.com`, without a path or trailing slash. No API secrets go here. |
+| Optional Google sign-in | Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_CALLBACK_URL` on Render. Register the exact frontend origin followed by `/api/auth/google/callback`. |
 
-## Deploy: Vercel web + Render API
-
-1. Provision managed PostgreSQL and a private S3-compatible bucket. Copy environment names from `.env.example` into the API host's secret settings. Set a random `SESSION_SECRET` of at least 32 characters, `LLM_PROVIDER=gemini`, `LLM_API_KEY`, `DATABASE_URL`, storage settings, and `WEB_ORIGIN=https://your-web-domain`. Keep API secrets out of Vite environment variables.
-2. Create a Render service using `render.yaml`. The Docker context is the repository root and Dockerfile is `apps/api/Dockerfile`. The API binds to `0.0.0.0` in production. Use one instance until IP rate limits use a shared store. Health check: `/api/health`.
-3. Every container startup runs `apps/api/start.sh`: `release.mjs` invokes **`prisma migrate deploy`**, fails startup on migration errors, then starts the API. Production does not run bootstrap DDL. For an existing nonempty database created before Prisma migration tracking, back it up and baseline the initial migration before using this release process; do not blindly reset it.
-4. Create a Vercel project with Root Directory `apps/web`, framework Vite, and access to files outside the root so npm workspaces resolve. `apps/web/vercel.json` supplies SPA routing, security headers and the `/api/:path*` rewrite. **Replace its reserved `.invalid` API destination with the actual Render hostname before deploying.** No live hostname has been provisioned by this task.
-5. Set Google OAuth credentials and callback `https://your-web-domain/api/auth/google/callback` if using Google login. Register that exact callback in Google configuration.
-6. On the deployed hosts, verify login cookies, logout, Google OAuth, streaming heartbeats/cancel through the Vercel rewrite, public shares, and genuine client IP handling. Confirm the bucket is not public and assign an owner to review abuse reports. These checks require deployed hosts and credentials and have not run locally.
-
-The container files are prepared; a Docker image build remains unverified on this workstation because Docker is unavailable. No deployment has been published. The release migration command itself is verified against real PostgreSQL by the integration suite.
+1. Choose the frontend domain and provision the database and private bucket. Build the API from the repository root with `docker build -f apps/api/Dockerfile -t shot2react-api .`. The production container runs as a non-root user. It runs `prisma migrate deploy` before starting Express. The standalone command `npm run migrate` requires `DATABASE_URL` in the process environment. Back up and baseline any pre-Prisma nonempty database before the first release.
+2. Deploy the API with the [blueprint](render.yaml). Check `/api/health` for process liveness and `/api/ready` for database connectivity and required schema. Readiness does not contact Gemini or object storage.
+3. Use Vercel Root Directory `apps/web`, framework Vite, with access to workspace files outside that directory. [vercel.ts](apps/web/vercel.ts) uses [Vercel’s programmatic configuration](https://vercel.com/docs/project-configuration/vercel-ts) to validate the API origin and set the proxy, security headers and SPA fallback. Configure the origin before building.
+4. Verify a sandboxed browser can launch on the chosen renderer host. This machine required [Playwright’s seccomp profile](https://playwright.dev/docs/docker#crawling-and-scraping) for the container renderer. If the host blocks the sandbox, high fidelity stops before the model call and the user can choose Fast. Keep sandboxing enabled.
+5. With `WEB_ORIGIN` set to the deployed web origin, run `node --import tsx tests/production-smoke.ts`. This explicit live check creates a disposable account, submits a synthetic screenshot to the configured Gemini model, checks persistence and the visible preview, and deletes the account. It consumes a real generation. Separately verify OAuth, cancellation through the proxy, visitor IPs, object privacy, report handling and retention. See [release evidence](docs/verification.md).

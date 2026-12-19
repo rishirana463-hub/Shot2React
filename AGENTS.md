@@ -5,7 +5,7 @@
 - npm workspaces; TypeScript; Node.js 22+.
 - `apps/web`: React functional components, Vite, Tailwind/CSS, TanStack Query for server state, React state for local controls, Sandpack previews, JSZip exports.
 - `apps/api`: Express, Zod, Gemini/sample provider adapters, PostgreSQL sessions and parameterized SQL. Prisma manages release migrations; PGlite supports local development.
-- `packages/shared`: shared schemas and SSE utilities. `tests`: Vitest/API/Playwright. `eval`: screenshot evaluation.
+- `packages/shared` contains shared schemas and SSE utilities. `tests` contains Vitest, API and Playwright checks. `eval` holds fixtures and `evals` runs screenshot evaluation.
 - Deployment target: Vercel web, Render API, managed PostgreSQL, private S3-compatible storage.
 
 ## Conventions
@@ -42,4 +42,4 @@
 
 ## Current focus
 
-Feature implementation and local verification are recorded in the docs; source is published to GitHub. Remaining release work: real-provider evaluation with credentials, Docker build verification, and deployed cookie/OAuth/streaming/IP checks. The Vercel API rewrite still needs the actual Render hostname. Follow the user's next task without silently starting a deployment.
+See docs/verification.md for the tested local branch. The multi-stage Docker image and PostgreSQL migration sequence were exercised locally. High fidelity requires a sandbox-capable renderer. Set RENDER_API_ORIGIN in the Vercel project for apps/web/vercel.ts. Real-provider evaluation, published deployment, OAuth, streaming, cookies and proxy IP checks remain open. Keep hosted actions within the user's requested scope.

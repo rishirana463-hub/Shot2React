@@ -15,7 +15,6 @@ import {
   X,
   BookOpen,
 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useApp } from "./context";
 import { api, json } from "./lib";
 import { UsageMeter } from "./UsageMeter";
@@ -38,9 +37,8 @@ export function Shell({
   wide?: boolean;
   onFiles?: (files: File[]) => void;
 }) {
-  const { user, usage, config, notify, pendingDrop } = useApp();
-  const nav = useNavigate(),
-    client = useQueryClient();
+  const { user, usage, config, notify, pendingDrop, endSession } = useApp();
+  const nav = useNavigate();
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     if (!user) return;
@@ -158,9 +156,8 @@ export function Shell({
                 onClick={async () => {
                   try {
                     await api("/auth/logout", json({}));
-                    client.clear();
-                    nav("/");
-                    location.reload();
+                    endSession();
+                    location.replace("/");
                   } catch (e) {
                     notify((e as Error).message);
                   }

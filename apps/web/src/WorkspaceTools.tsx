@@ -261,6 +261,7 @@ export function References({
   ];
   const image = images[index] ?? images[0];
   const src =
+    project.imageUrls?.[index] ??
     "/api/projects/" + project.id + "/image" + (index ? "?index=" + index : "");
   const analysis = version?.analysis;
   const hasTokens = !!(analysis?.colors.length || analysis?.fonts.length);
@@ -486,7 +487,10 @@ export function Comparison({ left, right }: { left: Version; right: Version }) {
                 aria-label={"Version " + v.version_no}
               >
                 <Suspense fallback={<Loading />}>
-                  <Preview code={v.code} typescript={v.options.typescript} />
+                  <Preview
+                    code={v.previewCode === undefined ? v.code : v.previewCode}
+                    typescript={v.options.typescript}
+                  />
                 </Suspense>
               </div>
             ))}

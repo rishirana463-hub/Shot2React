@@ -64,6 +64,8 @@ function ProjectWorkspace() {
   const query = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => api<Project>("/projects/" + projectId),
+    refetchOnWindowFocus: true,
+    refetchInterval: 9 * 60_000,
   });
   const project = query.data;
   const [selected, setSelected] = useState<number | null>(null),
@@ -102,6 +104,7 @@ function ProjectWorkspace() {
     [comment, setComment] = useState(""),
     [busy, setBusy] = useState(false);
   const abort = useRef<AbortController | null>(null),
+    pending = useRef<{ body: string; key: string } | null>(null),
     promptRef = useRef<HTMLTextAreaElement>(null),
     streamRef = useRef<HTMLPreElement>(null);
   const versions = project?.versions || [],
@@ -161,20 +164,36 @@ function ProjectWorkspace() {
     const controller = new AbortController();
     abort.current = controller;
     let done = false;
+    const accept = (versionNo: number) => {
+      done = true;
+      pending.current = null;
+      setSelected(versionNo);
+      if (override === undefined) setInstruction("");
+      setRegion(undefined);
+      setPreviewFailure(null);
+      setTab("preview");
+    };
     try {
+      const body = JSON.stringify({
+        instruction: override ?? instruction,
+        baseVersionNo: version?.version_no,
+        options: target
+          ? { ...generationOptions, typescript: version.options.typescript }
+          : generationOptions,
+        region: target,
+        tokens,
+      });
+      if (pending.current?.body !== body)
+        pending.current = { body, key: crypto.randomUUID() };
       const response = await fetch(
         "/api/projects/" + projectId + "/generations",
         {
-          ...json({
-            instruction: override ?? instruction,
-            baseVersionNo: version?.version_no,
-            options: target
-              ? { ...generationOptions, typescript: version.options.typescript }
-              : generationOptions,
-            region: target,
-            tokens,
-          }),
-          headers: { "Content-Type": "application/json" },
+          method: "POST",
+          body,
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": pending.current.key,
+          },
           credentials: "include",
           signal: controller.signal,
         },
@@ -200,14 +219,7 @@ function ProjectWorkspace() {
           if (event.event === "stage") setStage(event.data.text);
           if (event.event === "delta") setStream((s) => s + event.data.text);
           if (event.event === "error") throw new Error(event.data.message);
-          if (event.event === "done") {
-            done = true;
-            setSelected(event.data.versionNo);
-            if (override === undefined) setInstruction("");
-            setRegion(undefined);
-            setPreviewFailure(null);
-            setTab("preview");
-          }
+          if (event.event === "done") accept(event.data.versionNo);
         }
       }
       if (!done)
@@ -217,10 +229,23 @@ function ProjectWorkspace() {
       await reload();
       notify("A new version, saved to your library.");
     } catch (e) {
-      if (controller.signal.aborted) {
-        notify("Generation stopped. Refreshing your versions and usage.");
-      } else setError((e as Error).message);
       await reload();
+      // The server may have committed just before the connection dropped.
+      const key = pending.current?.key;
+      const saved =
+        key &&
+        client
+          .getQueryData<Project>(["project", projectId])
+          ?.versions?.find((v) => v.idempotency_key === key);
+      if (saved) {
+        accept(saved.version_no);
+        notify("Your version was saved.");
+        return;
+      }
+      if (controller.signal.aborted) {
+        pending.current = null;
+        notify("Generation stopped.");
+      } else setError((e as Error).message);
     } finally {
       setStreaming(false);
       abort.current = null;
@@ -775,7 +800,11 @@ function ProjectWorkspace() {
                   <Suspense fallback={<Loading />}>
                     <Preview
                       key={version.id}
-                      code={version.code}
+                      code={
+                        version.previewCode === undefined
+                          ? version.code
+                          : version.previewCode
+                      }
                       typescript={version.options.typescript}
                       onError={handlePreviewError}
                     />

@@ -373,7 +373,10 @@ describe("Project and generation API (real PostgreSQL)", () => {
   it("pins public shares, limits their payload, stores reports, and conceals revocation", async () => {
     const user = await account(),
       p = await project(user.cookie);
-    await seed(user.id, p.id, 1, "succeeded");
+    const id = await seed(user.id, p.id, 1, "succeeded");
+    const code =
+      "export default function App() {\n  return <main>Pinned version</main>;\n}";
+    await db.query("UPDATE generations SET code=$1 WHERE id=$2", [code, id]);
     const share = (
       await request(app)
         .post(`/api/projects/${p.id}/shares`)
@@ -386,6 +389,7 @@ describe("Project and generation API (real PostgreSQL)", () => {
       await request(app).get(`/api/public/shares/${share.token}`).expect(200)
     ).body;
     expect(Object.keys(before).sort()).toEqual(["code", "createdAt", "title"]);
+    expect(before.code).toBe(code);
     await seed(user.id, p.id, 2, "succeeded");
     expect(
       (await request(app).get(`/api/public/shares/${share.token}`)).body,
@@ -449,6 +453,10 @@ describe("Project and generation API (real PostgreSQL)", () => {
       options: { typescript: true, responsive: false },
     });
     expect(versions[1].instruction).toBe("Original instructions");
+    expect(
+      (await request(app).get("/api/me").set("Cookie", user.cookie)).body.usage
+        .used,
+    ).toBe(1);
   });
   it("deletes every account record before storage and retries failed object deletion", async () => {
     const user = await account(),
@@ -647,6 +655,180 @@ describe("Project and generation API (real PostgreSQL)", () => {
     );
     return id;
   }
+
+  it("keeps today's credits spent after deleting a project, excluding restores, old and failed attempts", async () => {
+    const user = await account();
+    const p = await project(user.cookie);
+    const next = await project(user.cookie);
+    for (let i = 1; i <= 4; i++) await seed(user.id, p.id, i, "succeeded");
+    await seed(
+      user.id,
+      p.id,
+      5,
+      "succeeded",
+      new Date(Date.now() - 86_400_000),
+    );
+    await seed(user.id, p.id, 6, "failed");
+    await request(app)
+      .post(`/api/projects/${p.id}/restore`)
+      .set("Cookie", user.cookie)
+      .send({ versionNo: 1 })
+      .expect(200);
+    await request(app)
+      .delete(`/api/projects/${p.id}`)
+      .set("Cookie", user.cookie)
+      .send({})
+      .expect(200);
+    const me = await request(secondApp)
+      .get("/api/me")
+      .set("Cookie", user.cookie);
+    expect(me.body.usage.used).toBe(4);
+    const blocked = await request(secondApp)
+      .post(`/api/projects/${next.id}/generations`)
+      .set("Cookie", user.cookie)
+      .send(body)
+      .expect(429);
+    expect(blocked.body.error.code).toBe("QUOTA_EXCEEDED");
+  });
+
+  it("preserves the global cap after project and account deletion until the next UTC day", async () => {
+    const user = await account(),
+      other = await account();
+    const first = await project(user.cookie),
+      second = await project(user.cookie);
+    const next = await project(other.cookie);
+    const cap = config.GLOBAL_DAILY_GENERATION_CAP;
+    // Use a separate UTC day from the other tests in this shared schema.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(Date.now() + 2 * 86_400_000));
+    try {
+      config.GLOBAL_DAILY_GENERATION_CAP = 2;
+      await seed(user.id, first.id, 1, "succeeded");
+      await seed(user.id, second.id, 1, "succeeded");
+      await request(app)
+        .delete(`/api/projects/${first.id}`)
+        .set("Cookie", user.cookie)
+        .send({})
+        .expect(200);
+      await request(app)
+        .delete("/api/me")
+        .set("Cookie", user.cookie)
+        .send({ confirmation: "DELETE" })
+        .expect(200);
+      const generate = () =>
+        request(secondApp)
+          .post(`/api/projects/${next.id}/generations`)
+          .set("Cookie", other.cookie)
+          .send(body);
+      const blocked = await generate().expect(503);
+      expect(blocked.body.error.code).toBe("LLM_UNAVAILABLE");
+      expect(
+        (
+          await db.query("SELECT user_id FROM deleted_usage WHERE user_id=$1", [
+            user.id,
+          ])
+        ).rows,
+      ).toHaveLength(0);
+      vi.setSystemTime(new Date(Date.now() + 86_400_000));
+      const allowed = await generate().expect(200);
+      expect(frames(allowed.text).some((f) => f.event === "done")).toBe(true);
+      await cleanup(db);
+      expect(
+        (await db.query("SELECT * FROM deleted_usage WHERE user_id IS NULL"))
+          .rows,
+      ).toHaveLength(0);
+    } finally {
+      config.GLOBAL_DAILY_GENERATION_CAP = cap;
+      vi.useRealTimers();
+    }
+  });
+
+  it("replays a completed request across instances at quota and rejects reusing a key for different input", async () => {
+    const user = await account(),
+      stranger = await account();
+    const p = await project(user.cookie);
+    const key = randomUUID();
+    const url = `/api/projects/${p.id}/generations`;
+    const generate = (instance: typeof app, cookie: string, input: object) =>
+      request(instance)
+        .post(url)
+        .set("Cookie", cookie)
+        .set("Idempotency-Key", key)
+        .send(input);
+    const first = await generate(app, user.cookie, body).expect(200);
+    const done = frames(first.text).find((f) => f.event === "done");
+    expect(done?.data.versionNo).toBe(1);
+    for (let i = 2; i <= 4; i++) await seed(user.id, p.id, i, "succeeded");
+    const replay = await generate(secondApp, user.cookie, {
+      options: { responsive: true },
+    }).expect(200);
+    expect(frames(replay.text).find((f) => f.event === "done")).toEqual(done);
+    await generate(secondApp, stranger.cookie, body).expect(404);
+    const conflict = await generate(secondApp, user.cookie, {
+      ...body,
+      instruction: "Add a footer",
+    }).expect(409);
+    expect(conflict.body.error.code).toBe("IDEMPOTENCY_CONFLICT");
+    expect(
+      (await db.query("SELECT id FROM generations WHERE project_id=$1", [p.id]))
+        .rows,
+    ).toHaveLength(4);
+    const independent = await project(stranger.cookie);
+    const result = await request(secondApp)
+      .post(`/api/projects/${independent.id}/generations`)
+      .set("Cookie", stranger.cookie)
+      .set("Idempotency-Key", key)
+      .send(body)
+      .expect(200);
+    const other = frames(result.text).find((f) => f.event === "done");
+    expect(other?.data.versionNo).toBe(1);
+    expect(other?.data.id).not.toBe(done!.data.id);
+  }, 15_000);
+
+  it("serializes idempotency keys across projects and API instances", async () => {
+    const user = await account();
+    const projects = [await project(user.cookie), await project(user.cookie)];
+    const key = randomUUID();
+    const generate = (index: number, idempotencyKey: string) =>
+      request(index ? secondApp : app)
+        .post(`/api/projects/${projects[index].id}/generations`)
+        .set("Cookie", user.cookie)
+        .set("Idempotency-Key", idempotencyKey)
+        .send(body);
+    const results = await Promise.all([generate(0, key), generate(1, key)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(results.find((r) => r.status === 409)?.body.error.code).toBe(
+      "IDEMPOTENCY_CONFLICT",
+    );
+    await generate(0, "malformed").expect(400);
+    const me = await request(app).get("/api/me").set("Cookie", user.cookie);
+    expect(me.body.usage.used).toBe(1);
+  });
+
+  it("rejects an in-flight retry and allows the same request to recover after cancellation", async () => {
+    const user = await account(),
+      p = await project(user.cookie);
+    const { reserve } = await import("../apps/api/src/services");
+    const key = randomUUID();
+    const pending = await reserve(db, user.id, p.id, body, key);
+    const retry = () =>
+      request(secondApp)
+        .post(`/api/projects/${p.id}/generations`)
+        .set("Cookie", user.cookie)
+        .set("Idempotency-Key", key)
+        .send(body);
+    const blocked = await retry().expect(409);
+    expect(blocked.body.error.code).toBe("GENERATION_IN_PROGRESS");
+    await db.query("UPDATE generations SET status='canceled' WHERE id=$1", [
+      pending.id,
+    ]);
+    const result = await retry().expect(200);
+    expect(
+      frames(result.text).find((f) => f.event === "done")?.data.versionNo,
+    ).toBe(2);
+    const me = await request(app).get("/api/me").set("Cookie", user.cookie);
+    expect(me.body.usage.used).toBe(1);
+  });
 
   it("N parallel generation requests across two API instances yield exactly limit completed generations", async () => {
     const user = await account();

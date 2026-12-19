@@ -6,12 +6,24 @@ export class HttpError extends Error {
     super(message);
   }
 }
+export const sessionExpired = "shot2react:session-expired";
+export async function apiResponse(url: string, options: RequestInit = {}) {
+  const res = await fetch("/api" + url, { credentials: "include", ...options });
+  // /me handles guest sessions itself. Failed login attempts do not end a session.
+  if (
+    res.status === 401 &&
+    !(url === "/me" && !options.method) &&
+    !url.startsWith("/auth/") &&
+    !url.startsWith("/public/")
+  )
+    window.dispatchEvent(new Event(sessionExpired));
+  return res;
+}
 export async function api<T = any>(
   url: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const res = await fetch("/api" + url, {
-    credentials: "include",
+  const res = await apiResponse(url, {
     ...options,
     headers: {
       ...(options.body instanceof FormData

@@ -44,7 +44,13 @@ export function resolveProvider(provider?: "fake" | "gemini", key?: string) {
     throw new Error("LLM_API_KEY is required for Gemini.");
   return "fake";
 }
-const settings = schema.parse(process.env);
+const parsed = schema.safeParse(process.env);
+if (!parsed.success)
+  throw new Error(
+    "Invalid configuration for " +
+      parsed.error.issues.map((issue) => issue.path.join(".")).join(", "),
+  );
+const settings = parsed.data;
 export const config = {
   ...settings,
   LLM_PROVIDER: resolveProvider(settings.LLM_PROVIDER, settings.LLM_API_KEY),
@@ -70,11 +76,16 @@ export function estimatedCost(input: number, output: number) {
 if (
   config.NODE_ENV === "production" &&
   (!config.SESSION_SECRET ||
+    config.SESSION_SECRET.startsWith("replace-with-") ||
+    !config.WEB_ORIGIN.startsWith("https://") ||
+    new URL(config.WEB_ORIGIN).origin !== config.WEB_ORIGIN ||
+    Boolean(config.STORAGE_SECRET_ACCESS_KEY) !==
+      Boolean(config.STORAGE_ACCESS_KEY_ID) ||
     !config.DATABASE_URL ||
     !config.STORAGE_BUCKET ||
     config.LLM_PROVIDER === "fake")
 )
   throw new Error(
-    "Production requires SESSION_SECRET, DATABASE_URL, S3 storage, and a real AI provider.",
+    "Production requires a unique SESSION_SECRET, HTTPS WEB_ORIGIN, DATABASE_URL, S3 storage, and a real AI provider.",
   );
 export const dataDir = process.env.DATA_DIR || path.join(root, ".data");

@@ -182,6 +182,72 @@ function completedResponse() {
   };
 }
 describe("FR-11 Fix with AI", () => {
+  it("recovers the saved version when the final event is lost after commit", async () => {
+    const project: Project = {
+      id: "project",
+      title: "Example",
+      created_at: v1.created_at,
+      updated_at: v1.created_at,
+      image_width: 100,
+      image_height: 100,
+      versions: [v1],
+    };
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const key = new Headers(init.headers).get("Idempotency-Key");
+      vi.mocked(api).mockResolvedValue({
+        ...project,
+        versions: [{ ...v3, idempotency_key: key }, v1],
+      });
+      return new Response('event: start\ndata: {"versionNo":3}\n\n');
+    });
+    mountWorkspace(project);
+    fireEvent.change(await screen.findByLabelText("Generation instructions"), {
+      target: { value: "Add a footer" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Refine" }));
+    await screen.findByRole("button", { name: /Version 3/ });
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByLabelText(
+            "Generation instructions",
+          ) as HTMLTextAreaElement
+        ).value,
+      ).toBe(""),
+    );
+    expect(screen.queryByText(/stream ended early/i)).toBeNull();
+  });
+
+  it("reuses a request key after a truncated stream, then starts a fresh request after success", async () => {
+    const keys: (string | null)[] = [];
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      keys.push(new Headers(init.headers).get("Idempotency-Key"));
+      if (keys.length === 1)
+        return new Response('event: start\ndata: {"versionNo":3}\n\n');
+      return completedResponse();
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mountWorkspace({
+      id: "project",
+      title: "Example",
+      created_at: v1.created_at,
+      updated_at: v1.created_at,
+      image_width: 100,
+      image_height: 100,
+      versions: [v1],
+    });
+    const refine = async () =>
+      fireEvent.click(await screen.findByRole("button", { name: "Refine" }));
+    await refine();
+    await screen.findByText(/stream ended early/i);
+    await refine();
+    await refine();
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[0]).toMatch(/^[a-f0-9-]{36}$/i);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
   it("shows only on error; fixes the selected older version using its own options and displays the new version", async () => {
     const project: Project = {
       id: "project",

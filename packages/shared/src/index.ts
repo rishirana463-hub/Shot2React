@@ -40,7 +40,7 @@ export const generationSchema = z
   .object({
     instruction: z.string().trim().max(1000).default(""),
     baseVersionNo: z.number().int().positive().optional(),
-    options: optionsSchema.default({}),
+    options: optionsSchema.prefault({}),
     region: regionSchema.optional(),
     tokens: tokensSchema.optional(),
   })
@@ -54,12 +54,14 @@ export type User = { id: string; name: string; email: string };
 export type Usage = { used: number; limit: number; resetsAt: string };
 export type Version = {
   id: string;
+  idempotency_key?: string | null;
   version_no: number;
   name?: string | null;
   base_version_no: number | null;
   instruction: string;
   options: GenerationOptions;
   code: string;
+  previewCode?: string | null;
   files?: Record<string, string> | null;
   analysis?: { colors: string[]; fonts: string[] } | null;
   visual_score?: number | null;
@@ -69,6 +71,7 @@ export type Version = {
   comment?: string;
 };
 export type Project = {
+  imageUrls?: string[];
   references?: { width: number; height: number }[];
   id: string;
   title: string;

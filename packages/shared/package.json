@@ -1,1 +1,1 @@
-{"name":"@shot2react/shared","version":"1.0.0","private":true,"type":"module","exports":"./src/index.ts","dependencies":{"zod":"^3.24.1"}}
+{"name":"@shot2react/shared","version":"1.0.0","private":true,"type":"module","exports":"./src/index.ts","dependencies":{"zod":"^4.6.7"}}

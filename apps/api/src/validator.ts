@@ -1,4 +1,4 @@
-import { parse } from "@babel/parser";
+import { parse, parseExpression } from "@babel/parser";
 import { generate } from "@babel/generator";
 import traverseModule, { type NodePath } from "@babel/traverse";
 import * as t from "@babel/types";
@@ -69,6 +69,33 @@ const blocked = new Set([
   "__lookupGetter__",
   "__lookupSetter__",
 ]);
+// A React event exposes live DOM nodes even without browser globals. Check
+// property reads and destructuring so aliases cannot hide a subsequent call.
+const domMutators = new Set([
+  "setAttributeNode",
+  "setAttributeNodeNS",
+  "setNamedItem",
+  "setNamedItemNS",
+  "toggleAttribute",
+  "setProperty",
+  "attributeStyleMap",
+  "classList",
+  "animate",
+  "insertRule",
+  "addRule",
+  "insertAdjacentElement",
+  "insertBefore",
+  "appendChild",
+  "replaceChild",
+  "replaceChildren",
+  "replaceWith",
+  "append",
+  "prepend",
+  "before",
+  "after",
+  "submit",
+  "requestSubmit",
+]);
 const elements = new Set([
   "script",
   "iframe",
@@ -99,6 +126,9 @@ const attributes = new Set([
   "srcdoc",
   "srcset",
   "imagesrcset",
+  "attributionsrc",
+  "dynsrc",
+  "lowsrc",
   "poster",
   "ping",
   "background",
@@ -116,6 +146,13 @@ const cssAttributes = new Set([
   "stroke",
   "filter",
   "mask",
+  "maskimage",
+  "backgroundimage",
+  "borderimage",
+  "borderimagesource",
+  "liststyleimage",
+  "offsetpath",
+  "shapeoutside",
   "clippath",
   "cursor",
   "marker",
@@ -135,15 +172,17 @@ function safeCss(node: t.Node | null | undefined): boolean {
     return true;
   if (t.isTemplateLiteral(node))
     return (
-      node.quasis.every(
-        ({ value }, i) =>
-          (!i || !value.cooked || /^\s/.test(value.cooked)) &&
-          (i === node.expressions.length ||
-            !value.cooked ||
-            /\s$/.test(value.cooked)) &&
-          typeof value.cooked === "string" &&
-          safeCss(t.stringLiteral(value.cooked)),
-      ) && node.expressions.every(safeCss)
+      node.quasis.every(({ value: { cooked } }, i) => {
+        const first = i === 0,
+          last = i === node.expressions.length;
+        if (typeof cooked !== "string") return false;
+        if (!cooked) return first || last;
+        return (
+          (first || /^\s/.test(cooked)) &&
+          (last || /\s$/.test(cooked)) &&
+          safeCss(t.stringLiteral(cooked))
+        );
+      }) && node.expressions.every(safeCss)
     );
   return (
     t.isStringLiteral(node) &&
@@ -159,7 +198,7 @@ function checkAttribute({ node, parent }: NodePath<t.JSXAttribute>) {
     ? node.value.expression
     : node.value;
   if (attributes.has(name)) throw new Error(`Unsupported attribute: ${name}`);
-  if (cssAttributes.has(name) && !safeCss(value))
+  if (cssAttributes.has(name.replaceAll("-", "")) && !safeCss(value))
     throw new Error(
       `Use static Tailwind classes or literal CSS values for ${name}.`,
     );
@@ -177,7 +216,49 @@ function checkAttribute({ node, parent }: NodePath<t.JSXAttribute>) {
         ? value.value
         : "#",
     );
-  if (name === "target") node.value = t.stringLiteral("_self");
+  if (name === "target" || name === "formtarget")
+    node.value = t.stringLiteral("_self");
+}
+
+function cancelsSubmission(value: t.JSXAttribute["value"]) {
+  if (!t.isJSXExpressionContainer(value)) return false;
+  const handler = value.expression;
+  if (
+    !t.isArrowFunctionExpression(handler) ||
+    !t.isIdentifier(handler.params[0])
+  )
+    return false;
+  const first = t.isBlockStatement(handler.body)
+    ? handler.body.body[0]
+    : handler.body;
+  const call = t.isExpressionStatement(first) ? first.expression : first;
+  return (
+    t.isCallExpression(call) &&
+    call.arguments.length === 0 &&
+    t.isMemberExpression(call.callee, { computed: false }) &&
+    t.isIdentifier(call.callee.object, { name: handler.params[0].name }) &&
+    t.isIdentifier(call.callee.property, { name: "preventDefault" })
+  );
+}
+
+// A form with action="#" still sends its fields to the preview host. Cancel
+// in capture and leave the component's onSubmit handler intact.
+const preventSubmission = parseExpression("event => event.preventDefault()");
+function protectForm(node: t.JSXOpeningElement) {
+  const existing = node.attributes.filter(
+    (a): a is t.JSXAttribute =>
+      t.isJSXAttribute(a) &&
+      t.isJSXIdentifier(a.name, { name: "onSubmitCapture" }),
+  );
+  if (!existing.length) {
+    node.attributes.push(
+      t.jsxAttribute(
+        t.jsxIdentifier("onSubmitCapture"),
+        t.jsxExpressionContainer(t.cloneNode(preventSubmission)),
+      ),
+    );
+  } else if (existing.length > 1 || !cancelsSubmission(existing[0].value))
+    throw new Error("Use onSubmit for local form handlers.");
 }
 
 function checkTag({ node, scope }: NodePath<t.JSXOpeningElement>) {
@@ -202,6 +283,7 @@ function checkTag({ node, scope }: NodePath<t.JSXOpeningElement>) {
   }
   if (elements.has(name.toLowerCase()) || name.includes("-"))
     throw new Error(`Unsupported element: ${name}`);
+  if (name.toLowerCase() === "form") protectForm(node);
   if (name === "img") {
     if (
       !node.attributes.some(
@@ -285,6 +367,33 @@ export function validateModule(
     "ThisExpression|JSXSpreadAttribute|WithStatement"() {
       throw new Error("Use explicit JSX attributes and local state.");
     },
+    "TSDeclareFunction|VariableDeclaration|ClassDeclaration|TSEnumDeclaration"({
+      node,
+    }) {
+      if (t.isTSDeclareFunction(node) || ("declare" in node && node.declare))
+        throw new Error("Ambient declarations are not supported in previews.");
+    },
+    "AssignmentExpression|UpdateExpression|ForInStatement|ForOfStatement"({
+      node,
+      scope,
+    }) {
+      if (
+        !t.isAssignmentExpression(node) &&
+        !t.isUpdateExpression(node) &&
+        !t.isForXStatement(node)
+      )
+        return;
+      const target = t.isUpdateExpression(node) ? node.argument : node.left;
+      if (t.isVariableDeclaration(target)) return;
+      if (!t.isIdentifier(target) || !scope.getBinding(target.name))
+        throw new Error(
+          "Only assign local variables. Use state setters instead of mutating properties.",
+        );
+    },
+    UnaryExpression({ node }) {
+      if (node.operator === "delete")
+        throw new Error("Property deletion is unsupported in previews.");
+    },
     ReferencedIdentifier({ node, parent, scope }) {
       if (
         t.isJSXIdentifier(node) ||
@@ -302,23 +411,32 @@ export function validateModule(
       if (blocked.has(node.name))
         throw new Error(`Unsupported API: ${node.name}`);
     },
-    "ObjectProperty|ObjectMethod"({ node }) {
+    "ObjectProperty|ObjectMethod"({ node, parent }) {
       if (
         (t.isObjectProperty(node) || t.isObjectMethod(node)) &&
         (node.computed ||
           (t.isStringLiteral(node.key) && blocked.has(node.key.value)))
       )
         throw new Error("Use plain property names.");
+      if (t.isObjectProperty(node) && t.isObjectPattern(parent)) {
+        const name = t.isIdentifier(node.key)
+          ? node.key.name
+          : t.isStringLiteral(node.key)
+            ? node.key.value
+            : null;
+        if (name && domMutators.has(name))
+          throw new Error(`Unsupported DOM API: ${name}`);
+      }
     },
-    "MemberExpression|OptionalMemberExpression"({ node, parent }) {
+    "MemberExpression|OptionalMemberExpression"({ node }) {
       if (!t.isMemberExpression(node) && !t.isOptionalMemberExpression(node))
         return;
       if (node.computed && !t.isNumericLiteral(node.property))
         throw new Error(
           "Computed property access is not supported in previews.",
         );
-      if (t.isAssignmentExpression(parent) && parent.left === node)
-        throw new Error("Use state setters instead of mutating properties.");
+      if (t.isIdentifier(node.property) && domMutators.has(node.property.name))
+        throw new Error(`Unsupported DOM API: ${node.property.name}`);
     },
     JSXOpeningElement: checkTag,
     JSXAttribute: checkAttribute,

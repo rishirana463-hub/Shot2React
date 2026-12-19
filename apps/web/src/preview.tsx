@@ -70,10 +70,17 @@ export default function Preview({
   typescript = false,
   onError,
 }: {
-  code: string;
+  code: string | null;
   typescript?: boolean;
   onError?: (error: string) => void;
 }) {
+  if (!code)
+    return (
+      <p role="status">
+        This version failed the current preview checks. You can still review its
+        source in Code.
+      </p>
+    );
   return (
     <SandpackProvider
       template={typescript ? "react-ts" : "react"}

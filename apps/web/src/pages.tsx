@@ -586,7 +586,7 @@ export function Library() {
             <article key={p.id} className="project-card">
               <Link to={"/app/p/" + p.id} className="project-image">
                 <img
-                  src={"/api/projects/" + p.id + "/image"}
+                  src={p.imageUrls?.[0] ?? "/api/projects/" + p.id + "/image"}
                   alt={p.title + " screenshot"}
                   loading="lazy"
                 />
@@ -1004,10 +1004,36 @@ export function NewProject() {
   );
 }
 export function SettingsPage() {
-  const { user, usage, config, notify } = useApp();
+  const { user, usage, config, notify, endSession } = useApp();
   const [dialog, setDialog] = useState(false),
     [confirmation, setConfirmation] = useState(""),
+    [exporting, setExporting] = useState(false),
+    [exportError, setExportError] = useState(""),
     [busy, setBusy] = useState(false);
+  const download = useRef<AbortController | null>(null);
+  useEffect(() => () => download.current?.abort(), []);
+  async function exportData() {
+    if (!user || download.current) return;
+    const controller = new AbortController();
+    download.current = controller;
+    setExporting(true);
+    setExportError("");
+    try {
+      const { downloadAccount } = await import("./account-archive");
+      await downloadAccount(user.id, controller.signal);
+      notify("Your data download has started.");
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setExportError(
+          error instanceof Error && !(error instanceof TypeError)
+            ? error.message
+            : "Couldn’t download your data. Check your connection and try again.",
+        );
+    } finally {
+      download.current = null;
+      setExporting(false);
+    }
+  }
   return (
     <Shell title="Settings">
       <PageHeading
@@ -1015,16 +1041,18 @@ export function SettingsPage() {
         title="Workspace settings."
         description="Your profile, your plan, and your data."
       />
-      <div className="settings-stack">
+      <div className="settings-stack grid-cols-1">
         <section className="settings-card">
           <h2>Your profile</h2>
           <div className="settings-profile">
-            <span className="avatar large">{user?.name[0]}</span>
-            <div>
+            <span className="avatar large shrink-0">{user?.name[0]}</span>
+            <div className="min-w-0 [overflow-wrap:anywhere]">
               <strong>{user?.name}</strong>
               <p>{user?.email}</p>
             </div>
-            <span className="pill">Personal workspace</span>
+            <span className="ml-auto hidden sm:inline">
+              <span className="pill">Personal workspace</span>
+            </span>
           </div>
         </section>
         <section className="settings-card">
@@ -1059,15 +1087,32 @@ export function SettingsPage() {
         <section className="settings-card">
           <h2>Your data belongs to you</h2>
           <p>
-            Screenshots stay private. Shared links expose only the version you
-            choose. Deleting your account removes your projects, images,
-            versions, and shared links.
+            Download a ZIP with your profile, projects, generation history,
+            feedback and private screenshots.
+          </p>
+          <ErrorMessage error={exportError} />
+          <button
+            className="button mt-3 mb-5 min-h-11"
+            onClick={exportData}
+            disabled={exporting || !user}
+            aria-busy={exporting}
+          >
+            <Download size={15} aria-hidden="true" />
+            {exporting ? "Preparing ZIP…" : "Download my data"}
+          </button>
+          <p>
+            Deleting your account permanently removes your projects, images,
+            versions and shared links.
           </p>
           <button
-            className="button danger-outline"
-            onClick={() => setDialog(true)}
+            className="button danger-outline mt-3 min-h-11"
+            disabled={exporting}
+            onClick={() => {
+              setConfirmation("");
+              setDialog(true);
+            }}
           >
-            <Trash2 size={15} /> Delete account
+            <Trash2 size={15} aria-hidden="true" /> Delete account
           </button>
         </section>
       </div>
@@ -1080,6 +1125,9 @@ export function SettingsPage() {
           <label>
             Confirmation
             <input
+              name="confirmation"
+              autoComplete="off"
+              spellCheck={false}
               value={confirmation}
               onChange={(e) => setConfirmation(e.target.value)}
               placeholder="DELETE"
@@ -1096,7 +1144,8 @@ export function SettingsPage() {
                 setBusy(true);
                 try {
                   await api("/me", json({ confirmation }, "DELETE"));
-                  location.href = "/";
+                  endSession();
+                  location.replace("/");
                 } catch (e) {
                   notify((e as Error).message);
                   setBusy(false);

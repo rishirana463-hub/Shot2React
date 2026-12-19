@@ -8,7 +8,7 @@ import { ApiError } from "./services.js";
 import { getImage, putImage } from "./storage.js";
 
 async function prepare(file: Express.Multer.File) {
-  const type = await fileTypeFromBuffer(file.buffer);
+  const type = await fileTypeFromBuffer(file.buffer).catch(() => undefined);
   if (!type || !["image/png", "image/jpeg", "image/webp"].includes(type.mime))
     throw new ApiError(
       400,

@@ -27,28 +27,55 @@ import { config, dataDir, root, estimatedCost } from "./config.js";
 import { PgSessionStore, type Database } from "./db.js";
 import { ApiError, owned, reserve, usage } from "./services.js";
 import { getImage } from "./storage.js";
+import { mediaLinks } from "./media-links.js";
+import { reportFailure, type ErrorTracker } from "./telemetry.js";
 import { generate, type GenerationEvent } from "./llm.js";
 import { validateCode } from "./validator.js";
 import { listProjects } from "./projects.js";
-import { deleteAccount, drainStorageDeletions } from "./deletion.js";
+import {
+  deleteAccount,
+  deleteGenerations,
+  drainStorageDeletions,
+} from "./deletion.js";
+import { accountExport } from "./account-export.js";
 declare module "express-session" {
   interface SessionData {
     userId: string;
   }
 }
 const route =
-  (fn: (req: Request, res: Response) => Promise<any>) =>
+  (fn: (req: Request, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res)).catch(next);
   };
 const titleSchema = z.object({ title: z.string().trim().min(1).max(100) });
+// Standalone versions can predate today's safety checks. Keep their original
+// source available to the owner without sending unchecked code to Sandpack.
+function checkedPreview(code: string | null) {
+  if (!code) return null;
+  try {
+    return validateCode(code);
+  } catch {
+    return null;
+  }
+}
+function privateVersion(row: { files?: unknown; code: string | null }) {
+  if (row.files) return row;
+  const previewCode = checkedPreview(row.code);
+  return previewCode === row.code ? row : { ...row, previewCode };
+}
 export const activeStreams = new Map<string, AbortController>();
-export async function createApp(db: Database) {
+export async function createApp(db: Database, track?: ErrorTracker) {
   const app = express();
   app.disable("x-powered-by");
   if (config.NODE_ENV === "production") app.set("trust proxy", 1);
   app.use(
     pinoHttp({
+      genReqId(_req, res) {
+        const id = randomUUID();
+        res.setHeader("X-Request-ID", id);
+        return id;
+      },
       autoLogging: config.NODE_ENV !== "test",
       redact: [
         "req.headers.cookie",
@@ -56,6 +83,7 @@ export async function createApp(db: Database) {
         "res.headers.set-cookie",
       ],
       serializers: {
+        res: (response) => ({ statusCode: response.statusCode }),
         req: (r) => ({
           id: r.id,
           method: r.method,
@@ -93,26 +121,69 @@ export async function createApp(db: Database) {
       limit: 300,
       standardHeaders: "draft-7",
       legacyHeaders: false,
+      message: {
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many requests. Try again in a minute.",
+        },
+      },
     }),
   );
   app.use((req, res, next) => {
+    const origin = req.get("origin");
+    if (origin === config.WEB_ORIGIN) {
+      res.vary("Origin").set({
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+      });
+      if (req.method === "OPTIONS") {
+        res.set({
+          "Access-Control-Allow-Methods": "GET, HEAD, POST, PATCH, DELETE",
+          "Access-Control-Allow-Headers": "Content-Type, Idempotency-Key",
+        });
+        return res.sendStatus(204);
+      }
+    }
     if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-      const origin = req.get("origin");
       if (
         (origin && origin !== config.WEB_ORIGIN) ||
-        req.get("sec-fetch-site") === "cross-site"
+        req.get("sec-fetch-site") === "cross-site" ||
+        (!origin && req.get("sec-fetch-site") === "same-site")
       )
         return next(
           new ApiError(403, "ORIGIN_REJECTED", "This request is not allowed."),
         );
-      if (!req.is("application/json") && !req.is("multipart/form-data"))
+      if (
+        !req.is("application/json") &&
+        !(
+          req.method === "POST" &&
+          req.path === "/api/projects" &&
+          req.is("multipart/form-data")
+        )
+      )
         return next(
           new ApiError(415, "CONTENT_TYPE", "Send JSON or an image upload."),
         );
     }
     next();
   });
-  app.use(express.json({ limit: "120kb" }));
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.get(
+    "/api/ready",
+    route(async (req, res) => {
+      res.set("Cache-Control", "no-store");
+      try {
+        await db.query(
+          "SELECT g.files, g.edit, i.position FROM generations g LEFT JOIN project_images i ON i.project_id=g.project_id LIMIT 0",
+        );
+        res.json({ ok: true });
+      } catch {
+        reportFailure(req, track, "readiness", 503);
+        res.status(503).json({ ok: false });
+      }
+    }),
+  );
+  app.use(express.json({ limit: "120kb", inflate: false }));
   await fs.mkdir(dataDir, { recursive: true });
   let secret = config.SESSION_SECRET;
   if (!secret) {
@@ -124,6 +195,7 @@ export async function createApp(db: Database) {
       await fs.writeFile(f, secret, { mode: 0o600 });
     }
   }
+  const links = mediaLinks(secret);
   app.use(
     session({
       name: "s2r.sid",
@@ -153,7 +225,6 @@ export async function createApp(db: Database) {
     config.GOOGLE_CLIENT_SECRET &&
     config.GOOGLE_CALLBACK_URL
   );
-  app.get("/api/health", (_req, res) => res.json({ ok: true }));
   app.get("/api/config", (_req, res) =>
     res.json({
       provider: config.LLM_PROVIDER,
@@ -298,7 +369,16 @@ export async function createApp(db: Database) {
     app.get("/api/auth/google", authLimit, (_req, res) =>
       res.redirect("/login?error=google-unconfigured"),
     );
-  const publicLimit = rateLimit({ windowMs: 60000, limit: 60 });
+  const publicLimit = rateLimit({
+    windowMs: 60000,
+    limit: 60,
+    message: {
+      error: {
+        code: "RATE_LIMITED",
+        message: "Too many requests. Try again in a minute.",
+      },
+    },
+  });
   app.use("/api/public", (_req, res, next) => {
     res.set({
       "Cache-Control": "no-store",
@@ -320,10 +400,17 @@ export async function createApp(db: Database) {
           "NOT_FOUND",
           "This share is unavailable or has been revoked.",
         );
+      const { title, created_at } = r.rows[0];
+      const code = checkedPreview(r.rows[0].code);
+      if (!code)
+        throw new ApiError(
+          410,
+          "UNAVAILABLE",
+          "This version cannot be previewed.",
+        );
       await db.query("UPDATE shares SET view_count=view_count+1 WHERE id=$1", [
         r.rows[0].id,
       ]);
-      const { code, title, created_at } = r.rows[0];
       res.json({ code, title, createdAt: created_at });
     }),
   );
@@ -372,6 +459,14 @@ export async function createApp(db: Database) {
       });
     }),
   );
+  app.get(
+    "/api/me/export",
+    route(async (req, res) => {
+      res
+        .attachment("account.json")
+        .json(await accountExport(db, req.session.userId!));
+    }),
+  );
   app.delete(
     "/api/me",
     route(async (req, res) => {
@@ -396,19 +491,30 @@ export async function createApp(db: Database) {
   app.get(
     "/api/projects",
     route(async (req, res) => {
-      res.json(
-        await listProjects(
-          db,
-          req.session.userId!,
-          req.query.q,
-          req.query.cursor,
-        ),
+      const page = await listProjects(
+        db,
+        req.session.userId!,
+        req.query.q,
+        req.query.cursor,
       );
+      res.json({
+        ...page,
+        projects: page.projects.map((project) => ({
+          ...project,
+          imageUrls: links.issue(req.session.userId!, project.id),
+        })),
+      });
     }),
   );
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_UPLOAD_BYTES, files: 4, fields: 1 },
+    limits: {
+      fileSize: MAX_UPLOAD_BYTES,
+      files: 4,
+      fields: 1,
+      fieldSize: 1024,
+      parts: 6,
+    },
   });
   app.post(
     "/api/projects",
@@ -443,14 +549,15 @@ export async function createApp(db: Database) {
       const extra = await references(db, p.id);
       res.json({
         ...safe,
+        imageUrls: links.issue(req.session.userId!, p.id, extra.length + 1),
         references: extra.map(({ width, height }) => ({ width, height })),
-        versions: versions.rows,
+        versions: versions.rows.map(privateVersion),
         shares: shares.rows,
       });
     }),
   );
   app.get(
-    "/api/projects/:id/image",
+    ["/api/projects/:id/image", "/api/projects/:id/references/:index"],
     route(async (req, res) => {
       const p = await owned(db, req.session.userId, req.params.id!);
       const index = z.coerce
@@ -458,7 +565,9 @@ export async function createApp(db: Database) {
         .int()
         .min(0)
         .max(3)
-        .parse(req.query.index ?? 0);
+        .parse(req.params.index ?? req.query.index ?? 0);
+      if (req.params.index !== undefined)
+        links.verify(req.session.userId!, p.id, index, req.query);
       const key = index
         ? (await references(db, p.id))[index - 1]?.image_key
         : p.image_key;
@@ -487,6 +596,7 @@ export async function createApp(db: Database) {
       const p = await owned(db, req.session.userId, req.params.id!);
       activeStreams.get(p.id)?.abort();
       await db.transaction(async (tx) => {
+        await deleteGenerations(tx, req.session.userId!, p.id);
         await tx.query(
           "INSERT INTO storage_deletions(image_key) SELECT image_key FROM project_images WHERE project_id=$1 ON CONFLICT DO NOTHING",
           [p.id],
@@ -515,7 +625,7 @@ export async function createApp(db: Database) {
       );
       if (!r.rows[0])
         throw new ApiError(404, "NOT_FOUND", "Version not found.");
-      res.json(r.rows[0]);
+      res.json(privateVersion(r.rows[0]));
     }),
   );
   app.patch(
@@ -596,7 +706,16 @@ export async function createApp(db: Database) {
   );
   app.post(
     "/api/projects/:id/generations",
-    rateLimit({ windowMs: 60000, limit: 12 }),
+    rateLimit({
+      windowMs: 60000,
+      limit: 12,
+      message: {
+        error: {
+          code: "RATE_LIMITED",
+          message: "Too many generations. Try again in a minute.",
+        },
+      },
+    }),
     route(async (req, res) => {
       const input = generationSchema.parse(req.body);
       await owned(db, req.session.userId, req.params.id!);
@@ -609,10 +728,32 @@ export async function createApp(db: Database) {
         );
       const reserved = await reserve(
         db,
-        req.session.userId,
+        req.session.userId!,
         req.params.id!,
         input,
+        z.string().uuid().optional().parse(req.get("Idempotency-Key")),
       );
+      res.set({
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "private, no-store, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      const closed = () => res.destroyed || res.writableEnded;
+      if (!closed()) res.flushHeaders();
+      const send = (event: string, data: unknown) => {
+        if (!closed())
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+      if (reserved.replay) {
+        if (closed()) return;
+        send("done", {
+          id: reserved.id,
+          code: reserved.code,
+          versionNo: reserved.versionNo,
+        });
+        return res.end();
+      }
       const controller = new AbortController();
       activeStreams.set(req.params.id!, controller);
       const started = Date.now();
@@ -631,17 +772,6 @@ export async function createApp(db: Database) {
         }, 90_000);
       };
       resetWatchdog();
-      res.set({
-        "Content-Type": "text/event-stream",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-        "X-Accel-Buffering": "no",
-      });
-      res.flushHeaders();
-      const send = (event: string, data: unknown) => {
-        if (!res.destroyed)
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      };
       const heartbeat = setInterval(() => {
         if (!res.destroyed) res.write(": heartbeat\n\n");
       }, 10000);
@@ -656,6 +786,8 @@ export async function createApp(db: Database) {
           ? null
           : estimatedCost(promptTokens, completionTokens);
       try {
+        if (closed()) controller.abort();
+        controller.signal.throwIfAborted();
         const referenceInput = await generationReferences(
           reserved.project.image_key,
           extra,
@@ -721,13 +853,10 @@ export async function createApp(db: Database) {
         });
         completed = true;
         send("done", { id: reserved.id, code, versionNo: reserved.versionNo });
-      } catch (e) {
+      } catch {
         const canceled = controller.signal.aborted && !timedOut;
         if (!canceled)
-          req.log.error(
-            { errorType: (e as Error).name, errorCode: (e as any).code },
-            "Generation failed",
-          );
+          reportFailure(req, track, "generation", timedOut ? 504 : 500);
         await db.query(
           "UPDATE generations SET status=$1,error_code=$2,prompt_tokens=$5,completion_tokens=$6,estimated_usd=$7 WHERE id=$3 AND status=$4",
           [
@@ -846,18 +975,27 @@ export async function createApp(db: Database) {
           message: "Upload up to four images, 5 MB or smaller each.",
         },
       });
-    if (!(err instanceof ApiError))
-      req.log.error({ errorType: err.name, code: err.code }, "Request failed");
-    res.status(err.status || 500).json({
+    if (!(err instanceof ApiError)) {
+      const status = [400, 413, 415].includes(err.status)
+        ? Number(err.status)
+        : 500;
+      if (status === 500) reportFailure(req, track, "request", status);
+      return res.status(status).json({
+        error: {
+          code: status === 500 ? "INTERNAL_ERROR" : "INVALID_BODY",
+          message:
+            status === 500
+              ? "Something went wrong. Please try again."
+              : "Check the request format and size.",
+          requestId: req.id,
+        },
+      });
+    }
+    res.status(err.status).json({
       error: {
-        code: err.code || "INTERNAL_ERROR",
-        ...(err instanceof ApiError && err.details
-          ? { details: err.details }
-          : {}),
-        message:
-          err instanceof ApiError
-            ? err.message
-            : "Something went wrong. Please try again.",
+        code: err.code,
+        ...(err.details ? { details: err.details } : {}),
+        message: err.message,
       },
     });
   });

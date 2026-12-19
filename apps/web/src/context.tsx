@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -9,8 +10,9 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User, Usage } from "@shot2react/shared";
-import { api, HttpError } from "./lib";
+import { api, HttpError, sessionExpired } from "./lib";
 type PendingDrop = { owner: string; files: File[] };
+type Account = { user: User; usage: Usage };
 type Context = {
   pendingDrop: MutableRefObject<PendingDrop | null>;
   user?: User;
@@ -19,6 +21,7 @@ type Context = {
   error?: Error | null;
   config?: { provider: string; googleEnabled: boolean; dailyLimit: number };
   refresh: () => Promise<void>;
+  endSession: () => void;
   notify: (message: string) => void;
 };
 const AppContext = createContext<Context>(null!);
@@ -27,12 +30,51 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const pendingDrop = useRef<PendingDrop | null>(null);
   const client = useQueryClient();
   const [toast, setToast] = useState("");
-  const me = useQuery<{ user: User; usage: Usage }>({
+  const channel = useRef<BroadcastChannel | null>(null);
+  const clearPrivate = useCallback(() => {
+    pendingDrop.current = null;
+    setToast("");
+    client.removeQueries({ queryKey: ["project"] });
+    client.removeQueries({ queryKey: ["projects"] });
+  }, [client]);
+  const forgetAccount = useCallback(() => {
+    void client.cancelQueries({ queryKey: ["me"] });
+    clearPrivate();
+    client.setQueryData(["me"], null);
+  }, [clearPrivate, client]);
+  useEffect(() => {
+    window.addEventListener(sessionExpired, forgetAccount);
+    if ("BroadcastChannel" in window) {
+      channel.current = new BroadcastChannel("shot2react:auth");
+      channel.current.onmessage = () => {
+        clearPrivate();
+        void client.resetQueries({ queryKey: ["me"] });
+      };
+    }
+    return () => {
+      window.removeEventListener(sessionExpired, forgetAccount);
+      channel.current?.close();
+      channel.current = null;
+    };
+  }, [clearPrivate, client, forgetAccount]);
+  const me = useQuery<Account | null>({
     queryKey: ["me"],
-    queryFn: () => api("/me"),
+    queryFn: async ({ signal }) => {
+      const current = await api<Account>("/me", { signal }).catch((error) => {
+        if (error instanceof HttpError && error.status === 401) return null;
+        throw error;
+      });
+      signal.throwIfAborted();
+      const previous = client.getQueryData<Account | null>(["me"]);
+      if (previous?.user.id !== current?.user.id) {
+        clearPrivate();
+        if (previous !== undefined) channel.current?.postMessage("changed");
+      }
+      return current;
+    },
     retry: false,
     refetchInterval: (query) => (query.state.data ? 15_000 : false),
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: "always",
   });
   useEffect(() => {
     if (!me.data) return;
@@ -58,15 +100,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
   return (
     <AppContext.Provider
+      key={me.data?.user.id ?? "guest"}
       value={{
         pendingDrop,
         user: me.data?.user,
         usage: me.data?.usage,
         loading: me.isLoading,
-        error:
-          me.error instanceof HttpError && me.error.status === 401
-            ? null
-            : me.error,
+        error: me.error,
+        endSession: () => {
+          forgetAccount();
+          channel.current?.postMessage("changed");
+        },
         config: conf.data,
         refresh: async () => {
           await client.invalidateQueries({ queryKey: ["me"] });

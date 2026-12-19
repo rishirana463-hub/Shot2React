@@ -91,7 +91,14 @@ export class PgSessionStore extends session.Store {
       .then(() => cb?.())
       .catch((e) => cb?.(e));
   }
-  touch(sid: string, sess: session.SessionData, cb?: (err?: any) => void) {
-    this.set(sid, sess, cb);
+  touch(sid: string, sess: session.SessionData, cb?: (err?: unknown) => void) {
+    // A request that ends after logout must never recreate the session.
+    this.db
+      .query(
+        "UPDATE sessions SET expire=GREATEST(expire,$2) WHERE sid=$1 AND expire>now()",
+        [sid, sess.cookie.expires ?? new Date(Date.now() + 7 * 86400000)],
+      )
+      .then(() => cb?.())
+      .catch((e) => cb?.(e));
   }
 }

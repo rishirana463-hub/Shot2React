@@ -109,7 +109,9 @@ it("moves a dropped batch from the library to the upload form and appends furthe
 it.each(["ctrlKey", "metaKey"])("opens new project with %s + K", (modifier) => {
   mount("/app");
   fireEvent.keyDown(window, { key: "k", [modifier]: true });
-  expect(screen.getByLabelText("Search commands")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Search commands"), {
+    target: { value: "nwpjt" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "New project" }));
   expect(picker()).toBeTruthy();
 });

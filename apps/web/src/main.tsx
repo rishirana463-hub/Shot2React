@@ -13,6 +13,8 @@ import { Loading, Shell, ErrorMessage, Empty } from "./components";
 import { Home } from "./Home";
 import "./styles.css";
 import "./studio.css";
+import "@fontsource/barlow-condensed/latin-700.css";
+import "./press.css";
 try {
   document.documentElement.dataset.theme =
     localStorage.getItem("s2r-theme") === "dark" ? "dark" : "light";

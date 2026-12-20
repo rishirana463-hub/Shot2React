@@ -7,7 +7,6 @@ import {
   Sun,
   Search,
   ArrowUpRight,
-  Zap,
   Settings,
   LogOut,
   Code2,
@@ -33,9 +32,18 @@ function enter(node: HTMLElement | null) {
 }
 export function Mark() {
   return (
-    <span className="brand-mark">
-      <Zap size={21} fill="currentColor" />
-    </span>
+    <svg
+      className="press-mark"
+      viewBox="0 0 40 36"
+      width="40"
+      height="36"
+      aria-hidden="true"
+    >
+      <path
+        fill="currentColor"
+        d="M0 0H18V8H8V18H0ZM40 36H22V28H32V18H40ZM22 0H40V8H30L18 36H0V28H10Z"
+      />
+    </svg>
   );
 }
 export function Shell({
@@ -58,6 +66,39 @@ export function Shell({
   );
   const page = useRef<HTMLElement>(null);
   useEffect(() => enter(page.current), [title]);
+  useEffect(() => {
+    const root = page.current;
+    if (!root) return;
+    const media = window.matchMedia?.(
+      "(pointer:fine) and (prefers-reduced-motion:no-preference)",
+    );
+    function follow(event: PointerEvent) {
+      if (!media?.matches) return;
+      const target = (event.target as Element).closest<HTMLElement>(
+        ".bed,.magnet",
+      );
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      target.style.setProperty("--mx", event.clientX - rect.left + "px");
+      target.style.setProperty("--my", event.clientY - rect.top + "px");
+      if (target.matches(".magnet"))
+        target.style.translate =
+          (event.clientX - rect.left - rect.width / 2) * 0.09 +
+          "px " +
+          (event.clientY - rect.top - rect.height / 2) * 0.12 +
+          "px";
+    }
+    function reset(event: PointerEvent) {
+      const target = (event.target as Element).closest<HTMLElement>(".magnet");
+      if (target) target.style.translate = "";
+    }
+    root.addEventListener("pointermove", follow);
+    root.addEventListener("pointerout", reset);
+    return () => {
+      root.removeEventListener("pointermove", follow);
+      root.removeEventListener("pointerout", reset);
+    };
+  }, [title]);
   function theme() {
     const next = night ? "light" : "dark";
     document.documentElement.dataset.theme = next;
@@ -73,7 +114,15 @@ export function Shell({
     ["My library", "/app"],
     ["Settings", "/settings"],
     [night ? "Use light theme" : "Use dark theme", ""],
-  ].filter(([name]) => name.toLowerCase().includes(term.trim().toLowerCase()));
+  ].filter(([name]) => {
+    let position = 0;
+    for (const letter of term.trim().toLowerCase()) {
+      const index = name.toLowerCase().indexOf(letter, position);
+      if (index < 0) return false;
+      position = index + 1;
+    }
+    return true;
+  });
   function run(path: string) {
     setPalette(false);
     if (path) nav(path);
@@ -142,7 +191,7 @@ export function Shell({
       <header className="rail">
         <Link to="/" className="wordmark">
           <Mark />
-          shot2react
+          Shot2React
         </Link>
         <nav aria-label="Main">
           {user ? (
@@ -153,6 +202,7 @@ export function Shell({
           ) : (
             <a href="/#how-it-works">How it works</a>
           )}
+          {!user && <a href="/#faq">FAQ</a>}
           <a
             className="learn"
             href="https://react.dev/learn"
@@ -230,12 +280,30 @@ export function Shell({
       </header>
       {config?.provider === "fake" && !config.hasApiKey && (
         <div className="provider-note">
-          No Gemini key configured. Generation uses a preset design.
+          Demo generator active. Add a Gemini key on the server to convert your
+          own images.
         </div>
       )}
       {palette && (
         <Modal title="Commands" onClose={() => setPalette(false)}>
-          <div className="palette">
+          <div
+            className="palette"
+            onKeyDown={(event) => {
+              if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+              const elements = Array.from(
+                event.currentTarget.querySelectorAll<HTMLElement>(
+                  "input,button",
+                ),
+              );
+              event.preventDefault();
+              elements[
+                (elements.indexOf(event.target as HTMLElement) +
+                  (event.key === "ArrowDown" ? 1 : -1) +
+                  elements.length) %
+                  elements.length
+              ].focus();
+            }}
+          >
             <input
               aria-label="Search commands"
               placeholder="Search commands…"
@@ -246,7 +314,7 @@ export function Shell({
               }}
             />
             {commands.map(([label, path]) => (
-              <button key={label} onClick={() => run(path)}>
+              <button key={term + label} onClick={() => run(path)}>
                 {label}
                 <ArrowRight size={15} />
               </button>

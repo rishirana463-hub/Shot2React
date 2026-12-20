@@ -1,4 +1,10 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import {
+  useState,
+  useLayoutEffect,
+  useEffect,
+  useRef,
+  useCallback,
+} from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useQuery,
@@ -81,7 +87,7 @@ export function Auth({ register = false }: { register?: boolean }) {
     <Shell title={register ? "Create account" : "Welcome back"}>
       <div className="auth-layout">
         <div className="auth-intro">
-          <h1>Screenshot to React.</h1>
+          <h1>On the record.</h1>
           <Demo />
         </div>
         <div className="auth-card">
@@ -171,6 +177,71 @@ export function Auth({ register = false }: { register?: boolean }) {
     </Shell>
   );
 }
+function ProjectImage({ project }: { project: Project }) {
+  const [hover, setHover] = useState(false);
+  const [pinned, pin] = useState(false);
+  const active = !!project.version_count && (hover || pinned);
+  const latest = useQuery({
+    queryKey: ["project", project.id],
+    queryFn: () => api<Project>("/projects/" + project.id),
+    enabled: active,
+    staleTime: 15000,
+  });
+  const version = latest.data?.versions?.[0];
+  return (
+    <div
+      className="proof-image"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+    >
+      <Link to={"/app/p/" + project.id} className="project-image">
+        <img
+          src={
+            project.imageUrls?.[0] ?? "/api/projects/" + project.id + "/image"
+          }
+          alt={project.title + " screenshot"}
+          loading="lazy"
+        />
+        {active && version && version.previewCode !== null && (
+          <span
+            aria-hidden="true"
+            className="project-live"
+            ref={(node) => {
+              if (node) node.inert = true;
+            }}
+          >
+            <PreviewPane
+              code={version.previewCode ?? version.code}
+              typescript={version.options.typescript}
+            />
+          </span>
+        )}
+        <span className="project-open">
+          Open workspace <ArrowUpRight size={15} />
+        </span>
+      </Link>
+      {!!project.version_count && (
+        <button
+          className="pin-preview"
+          aria-label={"Preview " + project.title}
+          aria-pressed={pinned}
+          onClick={() => {
+            setHover(false);
+            pin(!pinned);
+          }}
+        >
+          {latest.error && active
+            ? "Preview unavailable"
+            : active && version?.previewCode === null
+              ? "Source only"
+              : pinned
+                ? "Close preview"
+                : "Live preview"}
+        </button>
+      )}
+    </div>
+  );
+}
 export function Library() {
   const { notify } = useApp();
   const client = useQueryClient();
@@ -192,6 +263,7 @@ export function Library() {
   >({
     queryKey:
       sort === "recent" ? ["projects", search] : ["projects", search, sort],
+    placeholderData: (previous) => previous,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
     refetchOnWindowFocus: true,
@@ -212,9 +284,49 @@ export function Library() {
       ]),
     ).values(),
   );
+  const positions = useRef(new Map<string, DOMRect>());
+  const grid = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const next = new Map<string, DOMRect>();
+    grid.current
+      ?.querySelectorAll<HTMLElement>("[data-project]")
+      .forEach((node) => {
+        const key = node.dataset.project!;
+        const rect = node.getBoundingClientRect();
+        const last = positions.current.get(key);
+        next.set(key, rect);
+        if (
+          node.animate &&
+          !window.matchMedia("(prefers-reduced-motion:reduce)").matches &&
+          (!last || last.x !== rect.x || last.y !== rect.y)
+        ) {
+          node.animate(
+            [
+              {
+                transform: last
+                  ? `translate(${last.x - rect.x}px,${last.y - rect.y}px)`
+                  : "translateY(14px)",
+                opacity: last ? 1 : 0,
+              },
+              { transform: "none", opacity: 1 },
+            ],
+            { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" },
+          );
+        }
+      });
+    positions.current = next;
+  }, [query.data]);
+  const [optimistic, setOptimistic] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   async function mutate() {
     if (!dialog) return;
     setBusy(true);
+    if (dialog.action === "rename") {
+      setOptimistic({ id: dialog.project.id, title: title.trim() });
+      setDialog(null);
+    }
     try {
       await api(
         "/projects/" + dialog.project.id,
@@ -230,6 +342,7 @@ export function Library() {
     } catch (e) {
       notify((e as Error).message);
     } finally {
+      setOptimistic(null);
       setBusy(false);
     }
   }
@@ -315,28 +428,20 @@ export function Library() {
             )}
           </Empty>
           <div className="empty-studio">
-            <StudioSample compact />
-            <span>A little inspiration to get you started ↗</span>
+            <Demo />
           </div>
         </div>
       ) : (
-        <div className="project-grid">
+        <div ref={grid} className="project-grid" aria-busy={query.isFetching}>
           {projects.map((p) => (
-            <article key={p.id} className="project-card">
-              <Link to={"/app/p/" + p.id} className="project-image">
-                <img
-                  src={p.imageUrls?.[0] ?? "/api/projects/" + p.id + "/image"}
-                  alt={p.title + " screenshot"}
-                  loading="lazy"
-                />
-                <span className="project-open">
-                  Open workspace <ArrowUpRight size={15} />
-                </span>
-              </Link>
+            <article key={p.id} className="project-card" data-project={p.id}>
+              <ProjectImage project={p} />
               <div className="project-info">
                 <div>
                   <Link to={"/app/p/" + p.id}>
-                    <h3>{p.title}</h3>
+                    <h3>
+                      {optimistic?.id === p.id ? optimistic.title : p.title}
+                    </h3>
                   </Link>
                   <p>
                     {date(p.updated_at)} <span>·</span> {p.version_count || 0}{" "}
@@ -345,6 +450,7 @@ export function Library() {
                 </div>
                 <div className="project-actions">
                   <button
+                    disabled={busy}
                     className="icon-button"
                     aria-label={"Rename " + p.title}
                     onClick={() => {
@@ -356,6 +462,7 @@ export function Library() {
                   </button>
                   <button
                     className="icon-button"
+                    disabled={busy}
                     aria-label={"Delete " + p.title}
                     onClick={() => setDialog({ project: p, action: "delete" })}
                   >
@@ -538,8 +645,8 @@ export function NewProject() {
   return (
     <Shell title="New project" onFiles={select}>
       <PageHeading
-        eyebrow="LET’S MAKE SOMETHING"
-        title="It starts with a screenshot."
+        eyebrow="New project"
+        title="Load your frames."
         description="Add up to four related pages or states. The first screenshot is the primary view."
       />
       <div className="upload-layout">
@@ -639,7 +746,7 @@ export function NewProject() {
         <aside className="options-card">
           <div className="card-heading">
             <span>
-              <span className="number-chip">2</span> Make it yours
+              <span className="number-chip">2</span> Output
             </span>
           </div>
           <label>
@@ -675,7 +782,7 @@ export function NewProject() {
             </button>
           </div>
           <label>
-            Anything else? <span className="optional">Optional</span>
+            Instructions <span className="optional">Optional</span>
             <textarea
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
@@ -766,8 +873,8 @@ export function SettingsPage() {
   return (
     <Shell title="Settings">
       <PageHeading
-        eyebrow="A SPACE THAT’S YOURS"
-        title="Workspace settings."
+        eyebrow="Account"
+        title="Settings"
         description="Your profile, your plan, and your data."
       />
       <div className="settings-stack grid-cols-1">
@@ -785,7 +892,7 @@ export function SettingsPage() {
           </div>
         </section>
         <section className="settings-card">
-          <h2>A little creative energy</h2>
+          <h2>Daily generations</h2>
           <div className="settings-usage">
             <div>
               <strong>
@@ -913,9 +1020,9 @@ export function SharedPage() {
       <header className="shared-header">
         <Link to="/" className="brand">
           <Mark />
-          shot2react.
+          Shot2React
         </Link>
-        <span>A little idea, shared with you.</span>
+        <span>Shared preview</span>
         <Link className="button primary" to="/app/new">
           Make your own <ArrowUpRight size={15} />
         </Link>

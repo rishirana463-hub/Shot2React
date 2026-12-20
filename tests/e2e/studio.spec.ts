@@ -144,14 +144,37 @@ test("a mobile creator uploads two states, names a version, compares and undoes 
 test("demo supports reduced motion and keyboard control", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByLabel("Play demo")).toBeVisible();
-  await page.getByRole("button", { name: "Live preview" }).press("Enter");
-  await page.getByRole("button", { name: "Explore trails" }).press("Enter");
-  await expect(page.getByText("Pine Ridge")).toBeVisible();
+  await page.getByRole("button", { name: "Scan sample" }).press("Enter");
+  await page.getByRole("button", { name: "Play record" }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Pause record" }),
+  ).toBeVisible();
+  const slider = page.getByLabel("Compare screenshot and source");
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveValue("51");
   await page.getByLabel("Use dark theme").click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
   expect(results.violations.map((v) => v.id)).toEqual([]);
+});
+
+test("dragging a sample starts a pausable scan and produces a playable record", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const hero = page.locator(".lead");
+  await hero.locator(".grab-file").dragTo(hero.locator(".bed"));
+  await hero.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(hero.locator(".sweep")).toHaveCSS(
+    "animation-play-state",
+    "paused",
+  );
+  await hero.getByRole("button", { name: "Resume" }).press("Enter");
+  await expect(hero.getByRole("button", { name: "Play record" })).toBeVisible({
+    timeout: 8000,
+  });
+  await hero.getByRole("button", { name: "Components" }).click();
+  await expect(hero.getByText("Stereo.jsx")).toBeVisible();
 });

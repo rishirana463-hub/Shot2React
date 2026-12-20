@@ -87,6 +87,7 @@ describe("FR-06 library UI", () => {
         await screen.findByRole("img", { name: "Dashboard screenshot" })
       ).getAttribute("src"),
     ).toBe("/api/projects/project/image");
+    expect(screen.getByLabelText("Preview Dashboard")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), {
       target: { value: "missing" },
     });

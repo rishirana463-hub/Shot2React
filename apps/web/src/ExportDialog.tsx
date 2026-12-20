@@ -6,6 +6,38 @@ import { useApp } from "./context";
 import { buildProjectFiles, type Framework } from "./export-files";
 import "./export-dialog.css";
 
+function celebrateExport(userId?: string) {
+  const key = "s2r-exported-" + userId;
+  try {
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, "1");
+  } catch {
+    return;
+  }
+  if (
+    window.matchMedia?.("(prefers-reduced-motion:reduce)").matches ||
+    !document.body.animate
+  )
+    return;
+  for (let i = 0; i < 28; i++) {
+    const piece = document.createElement("i");
+    piece.className = "paper-bit";
+    piece.setAttribute("aria-hidden", "true");
+    document.body.append(piece);
+    const offset = Math.sin(i * 3.8) * Math.min(innerWidth * 0.46, 440);
+    piece.animate(
+      [
+        { transform: "translate(0,0)" },
+        {
+          transform: `translate(${offset * 0.64}px,-${80 + (i % 6) * 32}px) rotate(160deg)`,
+          offset: 0.4,
+        },
+        { transform: `translate(${offset}px,45vh) rotate(440deg)`, opacity: 0 },
+      ],
+      { duration: 950 + (i % 7) * 65, easing: "ease-out" },
+    ).onfinish = () => piece.remove();
+  }
+}
 export default function ExportDialog({
   version,
   title,
@@ -26,7 +58,8 @@ export default function ExportDialog({
     try {
       const { exportProject } = await import("./export-zip");
       await exportProject(version, title, framework);
-      app.notify("Your starter project is ready.");
+      app.notify("ZIP ready. Take it for a spin.");
+      celebrateExport(app.user?.id);
       onClose();
     } catch {
       setError("Couldn’t create the ZIP. Try downloading again.");

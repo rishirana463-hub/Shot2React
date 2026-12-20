@@ -30,7 +30,9 @@ vi.mock("../apps/web/src/context", () => ({
   }),
 }));
 vi.mock("../apps/web/src/preview", () => ({
-  default: ({ code }: { code: string }) => <output>{code}</output>,
+  default: ({ code }: { code: string }) => (
+    <output aria-label="Sandbox output">{code}</output>
+  ),
 }));
 afterEach(() => {
   cleanup();
@@ -38,13 +40,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openWorkspace(mode = "gemini", blockedVersion?: number) {
+async function openWorkspace(
+  mode = "gemini",
+  blockedVersion?: number,
+  source?: string,
+) {
   provider = mode;
   const versions: Version[] = [3, 2, 1].map((n) => ({
     id: String(n),
     version_no: n,
     base_version_no: n === 1 ? null : 1,
-    code: "Component " + n,
+    code: source ?? "Component " + n,
     previewCode: n === blockedVersion ? null : undefined,
     options: { typescript: false, responsive: true },
     status: "succeeded",
@@ -85,7 +91,13 @@ async function openWorkspace(mode = "gemini", blockedVersion?: number) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByText("Component 3");
+  // Wait for the lazy preview mount before starting the fake debounce clock.
+  const output = await screen.findByRole(
+    "status",
+    { name: "Sandbox output" },
+    { timeout: 4000 },
+  );
+  expect(output.textContent).toBe(source ?? "Component 3");
   return writes;
 }
 const click = (name: string) =>
@@ -277,7 +289,78 @@ it("tracks actual stage frames, preserves streamed code and reports interruption
   expect(screen.getByLabelText("Component source code").textContent).toContain(
     "function Card()",
   );
+  expect(
+    screen.getByRole("img", { name: "Scanning the reference screenshot" }),
+  ).toBeTruthy();
   await act(async () => writer.close());
   await screen.findByText(/stream ended early/);
   expect(screen.queryByLabelText("Generation progress")).toBeNull();
+});
+
+it("scrubs versions without restoring or writing to the project", async () => {
+  const writes = await openWorkspace();
+  change("Scrub versions", "1");
+  expect(await screen.findByText("Component 2")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: /Version 2/ })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(writes).toEqual([]);
+});
+
+it("snaps code width and lets the keyboard leave the snap point", async () => {
+  vi.stubGlobal("innerWidth", 1440);
+  await openWorkspace();
+  const divider = screen.getByRole("separator", { name: "Resize code" });
+  fireEvent.keyDown(divider, { key: "ArrowRight" });
+  expect(divider.getAttribute("aria-valuenow")).toBe("400");
+  fireEvent.keyDown(divider, { key: "ArrowRight" });
+  expect(divider.getAttribute("aria-valuenow")).toBe("420");
+  const lines = screen.getByLabelText("Component source code");
+  expect(lines.textContent).toBe("Component 3");
+});
+
+it("inspects JSX by keyboard and rejects malformed or unrelated frame messages", async () => {
+  vi.stubGlobal("innerWidth", 1440);
+  const source =
+    "export default () => (\n<main>\n<button>Order</button>\n</main>)";
+  await openWorkspace("fake", undefined, source);
+  const lines = screen.getByLabelText("Component source code");
+  expect(lines.textContent).toBe(source);
+  const inspected = () =>
+    lines.querySelector("[data-inspected]")?.getAttribute("data-line");
+  fireEvent.keyDown(lines, { key: "ArrowDown" });
+  expect(inspected()).toEqual("2");
+  fireEvent.keyDown(lines, { key: "ArrowDown" });
+  expect(inspected()).toEqual("3");
+  fireEvent.keyDown(lines, { key: "Escape" });
+  expect(inspected()).toBeUndefined();
+  const preview = document.createElement("div");
+  preview.className = "sp-preview";
+  const iframe = document.createElement("iframe");
+  const origin = "https://sandbox.codesandbox.io";
+  iframe.src = origin;
+  preview.append(iframe);
+  screen.getByLabelText("Sandbox output").parentElement!.append(preview);
+  const send = (
+    line: unknown,
+    sender: Window | null = iframe.contentWindow,
+    site = origin,
+  ) =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: site,
+        source: sender,
+        data: { type: "s2r:line", line },
+      }),
+    );
+  send(2, window);
+  send(3, iframe.contentWindow, "https://example.org");
+  send("2");
+  expect(inspected()).toBeUndefined();
+  send(3);
+  expect(inspected()).toEqual("3");
+  send(0);
+  expect(inspected()).toBeUndefined();
 });

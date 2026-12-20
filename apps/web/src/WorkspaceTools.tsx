@@ -107,6 +107,21 @@ function RegionDialog({
               height: height + "%",
             }}
           >
+            <svg
+              aria-hidden="true"
+              className="marquee-edge"
+              width="100%"
+              height="100%"
+            >
+              <rect
+                width="100%"
+                height="100%"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="4"
+                strokeDasharray="6 5"
+              />
+            </svg>
             {["nw", "ne", "se", "sw"].map((dir) => (
               <i key={dir} data-handle={dir} aria-hidden="true" />
             ))}
@@ -186,6 +201,7 @@ function TokenDialog({
     colors: analysis.colors,
     fonts: analysis.fonts,
   });
+  const [activeColor, setActiveColor] = useState<number | null>(null);
   const changed = (["colors", "fonts"] as const).some((key) =>
     tokens[key].some((value, i) => value.trim() !== analysis[key][i]),
   );
@@ -219,6 +235,7 @@ function TokenDialog({
             {tokens.colors.map((color, i) => (
               <i
                 key={i}
+                data-active={activeColor === i}
                 style={{
                   backgroundColor: hex.test(color) ? color : "transparent",
                 }}
@@ -251,7 +268,11 @@ function TokenDialog({
                   [key]: tokens[key].map((prev, j) => (i === j ? v : prev)),
                 });
               return (
-                <div key={label}>
+                <div
+                  key={label}
+                  onFocus={() => setActiveColor(color ? i : null)}
+                  onBlur={() => setActiveColor(null)}
+                >
                   <label>
                     {label}
                     <input
@@ -297,6 +318,8 @@ function TokenDialog({
 }
 
 export function References({
+  index,
+  setIndex,
   project,
   version,
   live,
@@ -307,6 +330,8 @@ export function References({
   onPrompt,
   onTokens,
 }: {
+  index: number;
+  setIndex: (index: number) => void;
   project: Project;
   version?: Version;
   live: boolean;
@@ -317,7 +342,6 @@ export function References({
   onRegion: (region?: Region) => void;
   onTokens: (tokens: DesignTokens) => void;
 }) {
-  const [index, setIndex] = useState(0);
   const [editor, setEditor] = useState<"region" | "tokens" | null>(null);
   const images = [
     { width: project.image_width, height: project.image_height },
@@ -539,6 +563,7 @@ export function Comparison({ left, right }: { left: Version; right: Version }) {
         )}
       </div>
       <div
+        key={[left.id, right.id, active, preview].join("-")}
         className="comparison-scroll"
         tabIndex={0}
         role="region"

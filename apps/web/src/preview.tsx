@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { instrumentPreview, inspectorModule } from "./workspace-inspector";
+import { useEffect, useMemo, useRef } from "react";
 import {
   SandpackLayout,
   SandpackProvider,
@@ -69,17 +70,38 @@ export function PreviewErrorListener({
 export default function Preview({
   code,
   typescript = false,
+  inspect,
   onError,
 }: {
   code: string;
   typescript?: boolean;
+  inspect?: "preview" | "split";
   onError?: (error: string) => void;
 }) {
+  const previewSource = useMemo(
+    () =>
+      inspect
+        ? (inspect === "split" ? instrumentPreview(code) : code) +
+          '\nimport "./shot-inspector.js";'
+        : code,
+    [inspect, code],
+  );
   return (
     <SandpackProvider
       template={typescript ? "react-ts" : "react"}
       files={{
-        [typescript ? "/App.tsx" : "/App.js"]: { code, active: true },
+        [typescript ? "/App.tsx" : "/App.js"]: {
+          code: previewSource,
+          active: true,
+        },
+        ...(inspect
+          ? {
+              "/shot-inspector.js": {
+                code: inspectorModule(inspect === "split"),
+                hidden: true,
+              },
+            }
+          : {}),
         "/styles.css": {
           code: "*{box-sizing:border-box}body{margin:0}button,a,input,textarea,select{font:inherit}",
           hidden: true,

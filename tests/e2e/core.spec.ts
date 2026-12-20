@@ -86,6 +86,29 @@ test("core pages meet axe WCAG AA; project workflow, dialogs and sandbox origin"
     frame!.getByRole("heading", { name: /Good things/ }),
   ).toBeVisible({ timeout: 60000 });
   await audit("rendered workspace");
+  const source = page.getByLabel("Component source code");
+  await source.press("ArrowDown");
+  const first = source.locator("[data-inspected]");
+  await expect(first).toHaveCount(1);
+  await expect(frame!.locator("[data-shot-active]")).toHaveAttribute(
+    "data-shot-line",
+    (await first.getAttribute("data-line"))!,
+  );
+  await source.press("Escape");
+  await expect(frame!.locator("[data-shot-active]")).toHaveCount(0);
+  const heading = frame!.locator("h1");
+  await heading.hover({ position: { x: 4, y: 4 } });
+  await expect(first).toHaveAttribute(
+    "data-line",
+    (await heading.getAttribute("data-shot-line"))!,
+  );
+  await page.getByRole("button", { name: /Export project/ }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download ZIP" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+  await expect(page.locator(".paper-bit").first()).toBeAttached();
+  await expect(page.locator(".paper-bit")).toHaveCount(0);
+
   await page.evaluate(() =>
     localStorage.setItem("s2r-isolation-probe", "private"),
   );

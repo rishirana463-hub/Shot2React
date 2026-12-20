@@ -11,6 +11,8 @@ import { useParams, useLocation, Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Comparison, History, References } from "./WorkspaceTools";
 import "./workspace-tools.css";
+import "./workspace-studio.css";
+import { Scanner } from "./workspace-scan";
 import {
   ArrowLeft,
   ArrowRight,
@@ -27,7 +29,6 @@ import {
   Copy,
   Columns2,
   GalleryHorizontal,
-  ChevronDown,
   Clock,
   RotateCcw,
   GitCompare,
@@ -35,7 +36,6 @@ import {
   ThumbsDown,
   Sparkles,
   Square,
-  ImagePlus,
   Undo2,
   Link2,
   Trash2,
@@ -92,8 +92,12 @@ function Divider({
   resize: (width: number) => void;
 }) {
   const origin = useRef(0);
-  const update = (value: number) =>
-    resize(Math.max(min, Math.min(max, Math.round(value))));
+  const update = (value: number) => {
+    const snap = [min, max, 340, 400, 480, 640].find(
+      (n) => n >= min && n <= max && Math.abs(value - n) <= 10,
+    );
+    resize(Math.max(min, Math.min(max, snap ?? Math.round(value))));
+  };
   return (
     <div
       role="separator"
@@ -161,6 +165,132 @@ const Source = memo(function Source({ text }: { text: string }) {
     </>
   );
 });
+
+const LineSource = memo(function LineSource({
+  text,
+  writing = false,
+}: {
+  text: string;
+  writing?: boolean;
+}) {
+  if (text.length > 80000 || text.split("\n", 4001).length > 4000)
+    return (
+      <>
+        {text}
+        {writing && <i className="code-cursor" />}
+      </>
+    );
+  const lines = text.split("\n");
+  return (
+    <>
+      {lines.map((line, i) => (
+        <span
+          key={i}
+          className="source-line"
+          data-line={i + 1}
+          data-tag={/<[a-z]/.test(line) || undefined}
+        >
+          <Source text={line} />
+          {i < lines.length - 1 ? (
+            "\n"
+          ) : writing ? (
+            <i className="code-cursor" />
+          ) : null}
+        </span>
+      ))}
+    </>
+  );
+});
+
+function useLineInspector(
+  sourceRef: React.RefObject<HTMLPreElement>,
+  device: React.RefObject<HTMLDivElement>,
+  linked: boolean,
+  source?: string,
+): React.HTMLAttributes<HTMLPreElement> {
+  const current = useRef<HTMLElement | null>(null);
+  const frame = () =>
+    device.current?.querySelector<HTMLIFrameElement>(".sp-preview iframe");
+  const mark = (node: HTMLElement | null, send: boolean) => {
+    if (node === current.current) return;
+    current.current?.removeAttribute("data-inspected");
+    current.current = node;
+    if (node) {
+      node.dataset.inspected = "";
+      const panel = sourceRef.current;
+      if (
+        !send &&
+        panel &&
+        (node.offsetTop < panel.scrollTop ||
+          node.offsetTop > panel.scrollTop + panel.clientHeight - 22)
+      )
+        panel.scrollTop = node.offsetTop - 20;
+    }
+    if (send) {
+      const preview = frame();
+      if (preview?.src.startsWith("https://"))
+        preview.contentWindow?.postMessage(
+          { type: "s2r:line", line: Number(node?.dataset.line ?? 0) },
+          new URL(preview.src).origin,
+        );
+    }
+  };
+  useEffect(() => {
+    if (!linked) return;
+    const receive = (event: MessageEvent) => {
+      const preview = frame();
+      if (
+        !preview?.src ||
+        event.source !== preview.contentWindow ||
+        event.origin !== new URL(preview.src).origin ||
+        event.data?.type !== "s2r:line"
+      )
+        return;
+      const n = event.data.line;
+      if (!Number.isSafeInteger(n) || n < 0 || n > 4000) return;
+      const row = sourceRef.current?.querySelector<HTMLElement>(
+        '[data-line="' + n + '"]',
+      );
+      if (row || n === 0) mark(row ?? null, false);
+    };
+    window.addEventListener("message", receive);
+    return () => {
+      window.removeEventListener("message", receive);
+      mark(null, false);
+    };
+  }, [linked, source]);
+  if (!linked) return {};
+  return {
+    "aria-description":
+      "Use arrow keys to inspect JSX elements in the preview. Escape clears the highlight.",
+    onPointerMove: (e) =>
+      mark((e.target as HTMLElement).closest<HTMLElement>("[data-line]"), true),
+    onPointerLeave: () => mark(null, true),
+    onBlur: () => mark(null, true),
+    onKeyDown: (e) => {
+      if (e.key === "Escape") return mark(null, true);
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const rows = Array.from(
+        e.currentTarget.querySelectorAll<HTMLElement>("[data-tag]"),
+      );
+      if (!rows.length) return;
+      e.preventDefault();
+      const index = current.current ? rows.indexOf(current.current) : -1;
+      const down = e.key === "ArrowDown";
+      const row =
+        rows[
+          index < 0
+            ? down
+              ? 0
+              : rows.length - 1
+            : (index + (down ? 1 : -1) + rows.length) % rows.length
+        ];
+      mark(row, true);
+      row.scrollIntoView?.({ block: "nearest" });
+    },
+  };
+}
+
 function Progress({ stage }: { stage: string }) {
   const current = /checking code|compar|verif|review|adjust/i.test(stage)
     ? 3
@@ -218,6 +348,7 @@ function ProjectWorkspace() {
     [streaming, setStreaming] = useState(false),
     [stream, setStream] = useState(""),
     [stage, setStage] = useState(""),
+    [referenceIndex, setReferenceIndex] = useState(0),
     [sourcePath, setSourcePath] = useState(""),
     [error, setError] = useState(""),
     [previewFailure, setPreviewFailure] = useState<{
@@ -253,6 +384,8 @@ function ProjectWorkspace() {
   const abort = useRef<AbortController | null>(null),
     pending = useRef<{ body: string; key: string } | null>(null),
     promptRef = useRef<HTMLTextAreaElement>(null),
+    deviceRef = useRef<HTMLDivElement>(null),
+    filmRef = useRef<HTMLDivElement>(null),
     streamRef = useRef<HTMLPreElement>(null);
   const versions = project?.versions || [],
     version = versions.find((v) => v.version_no === selected) || versions[0];
@@ -264,12 +397,32 @@ function ProjectWorkspace() {
   const atLimit = !!usage && usage.used >= usage.limit;
   const sources = version?.files;
   const activePath =
-    sources && Object.hasOwn(sources, sourcePath)
-      ? sourcePath
-      : version?.options.typescript
-        ? "App.tsx"
-        : "App.jsx";
+    sources && Object.hasOwn(sources, sourcePath) ? sourcePath : "";
   const source = sources?.[activePath] ?? version?.code;
+  const linked =
+    !activePath &&
+    !streaming &&
+    tab === "split" &&
+    !!source &&
+    source.length <= 80000 &&
+    source.split("\n", 4001).length <= 4000 &&
+    (version?.previewCode === undefined || version.previewCode === source);
+  const inspectLine = useLineInspector(streamRef, deviceRef, linked, source);
+  const selectVersion = (v: Version) => {
+    if (streaming) return;
+    setRegion(undefined);
+    setSelected(v.version_no);
+    setOptions(v.options);
+    setSourcePath("");
+    setPreviewFailure(null);
+  };
+  useEffect(() => {
+    const strip = filmRef.current;
+    const frame = strip?.querySelector<HTMLElement>(".selected");
+    if (strip && frame)
+      strip.scrollLeft =
+        frame.offsetLeft - (strip.clientWidth - frame.offsetWidth) / 2;
+  }, [version?.id]);
   useEffect(() => {
     if (version) setOptions(version.options);
     setRegion(undefined);
@@ -447,6 +600,12 @@ function ProjectWorkspace() {
         </Empty>
       </Shell>
     );
+  const referenceUrl =
+    project.imageUrls?.[referenceIndex] ??
+    "/api/projects/" +
+      project.id +
+      "/image" +
+      (referenceIndex ? "?index=" + referenceIndex : "");
   const sourcePanel = (
     <div className="code-panel">
       <div className="code-file">
@@ -457,6 +616,7 @@ function ProjectWorkspace() {
             value={activePath}
             onChange={(e) => setSourcePath(e.target.value)}
           >
+            <option value="">Combined source</option>
             {Object.keys(sources).map((file) => (
               <option key={file}>{file}</option>
             ))}
@@ -470,7 +630,9 @@ function ProjectWorkspace() {
           {streaming
             ? stage
             : version
-              ? "Read-only source"
+              ? linked
+                ? "Inspect · ↑ ↓"
+                : "Read-only source"
               : "Your code will appear here"}
         </span>
       </div>
@@ -480,15 +642,15 @@ function ProjectWorkspace() {
         tabIndex={0}
         role="region"
         aria-label="Component source code"
+        {...inspectLine}
       >
         {streaming ? (
-          stream || stage
+          <LineSource text={stream || stage} writing />
         ) : source ? (
-          <Source text={source} />
+          <LineSource text={source} />
         ) : (
           "// Choose Generate to create your first component."
         )}
-        {streaming && <span className="code-cursor">▍</span>}
       </pre>
     </div>
   );
@@ -548,6 +710,8 @@ function ProjectWorkspace() {
           <div className="chat-scroll">
             <References
               project={project}
+              index={referenceIndex}
+              setIndex={setReferenceIndex}
               version={version}
               live={config?.provider === "gemini"}
               disabled={streaming || busy || atLimit}
@@ -583,14 +747,10 @@ function ProjectWorkspace() {
               {!versions.length ? (
                 <div className="versions-empty">
                   <span className="empty-timeline-dot" />
-                  <p>
-                    No versions yet.
-                    <br />
-                    <span>Your versions will appear here.</span>
-                  </p>
+                  <p>Your first generation starts the timeline.</p>
                 </div>
               ) : (
-                <div className="version-list">
+                <div className="version-list" ref={filmRef}>
                   {versions.map((v, i) => (
                     <button
                       key={v.id}
@@ -601,12 +761,7 @@ function ProjectWorkspace() {
                         (version?.id === v.id ? "selected" : "")
                       }
                       disabled={streaming}
-                      onClick={() => {
-                        setRegion(undefined);
-                        setSelected(v.version_no);
-                        setOptions(v.options);
-                        setPreviewFailure(null);
-                      }}
+                      onClick={() => selectVersion(v)}
                     >
                       <span
                         className="revision-thumb"
@@ -655,10 +810,37 @@ function ProjectWorkspace() {
                           {v.options.responsive ? "Responsive" : "Fixed layout"}
                         </small>
                       </span>
-                      <ChevronDown size={13} />
                     </button>
                   ))}
                 </div>
+              )}
+              {version && (
+                <div className="frame-caption">
+                  <span>
+                    {version.name ||
+                      version.instruction ||
+                      "Initial generation"}
+                  </span>
+                  <span>
+                    {date(version.created_at)} �{" "}
+                    {version.options.typescript ? "TSX" : "JSX"}
+                  </span>
+                </div>
+              )}
+              {versions.length > 1 && (
+                <input
+                  className="film-scrub"
+                  type="range"
+                  aria-label="Scrub versions"
+                  min={0}
+                  max={versions.length - 1}
+                  disabled={streaming}
+                  value={versions.indexOf(version)}
+                  aria-valuetext={"Version " + version.version_no}
+                  onChange={(e) =>
+                    selectVersion(versions[e.target.valueAsNumber])
+                  }
+                />
               )}
               {version && (
                 <div className="version-tools">
@@ -958,24 +1140,15 @@ function ProjectWorkspace() {
               )}
             </div>
           </div>
-          {streaming && <Progress stage={stage} />}
-          {streaming && tab !== "code" ? (
-            <div className="generation-skeleton">
-              <span className="spark-orbit">
-                <Sparkles size={28} />
-              </span>
-              <h2 role="status">{stage}</h2>
-              <p>Follow the incoming source in Code.</p>
-              <div className="skeleton-layout">
-                <div />
-                <div />
-                <div />
-                <div />
-              </div>
-            </div>
-          ) : tab === "code" ? (
+          {streaming && (
+            <>
+              <Progress stage={stage} />
+              <Scanner stage={stage} src={referenceUrl} />
+            </>
+          )}
+          {tab === "code" ? (
             sourcePanel
-          ) : version ? (
+          ) : streaming ? null : version ? (
             <div className={"preview-canvas " + (dark ? "dark" : "")}>
               <div className="viewport-label">
                 {viewport}px <span>·</span> Live preview
@@ -987,10 +1160,12 @@ function ProjectWorkspace() {
                 aria-label="Preview viewport"
               >
                 <div
+                  ref={deviceRef}
                   className="preview-device"
                   style={{ width: viewport, flexShrink: 0 }}
                 >
                   <PreviewPane
+                    inspect={linked ? "split" : "preview"}
                     key={version.id}
                     code={
                       version.previewCode === undefined
@@ -1005,21 +1180,25 @@ function ProjectWorkspace() {
             </div>
           ) : (
             <div className="preview-blank">
-              <div className="empty-preview-art">
-                <span className="art-image">
-                  <ImagePlus size={35} />
-                </span>
-                <span className="art-connector">······</span>
-                <span className="art-code">
-                  <Code2 size={35} />
-                </span>
-                <span className="art-spark">✳</span>
+              <div className="proof-copy register" aria-hidden="true">
+                <img src={referenceUrl} alt="" />
+                <svg
+                  viewBox="0 0 200 140"
+                  preserveAspectRatio="none"
+                  fill="none"
+                  stroke="currentColor"
+                >
+                  <path
+                    d="M100 0H200V140H100Z"
+                    fill="var(--panel)"
+                    stroke="none"
+                  />
+                  <path d="M100 8H192V25H100M100 35H149V92H100M158 35H192V92H158ZM100 102H192V132H100" />
+                  <path d="M100 0V140" strokeWidth="2" stroke="var(--signal)" />
+                </svg>
               </div>
               <h2>Ready to generate</h2>
-              <p>Choose Generate to preview your first version.</p>
-              <span className="preview-tech">
-                ⚛ React <span>+</span> ≈ Tailwind CSS
-              </span>
+              <p>Choose Generate to turn this screenshot into React.</p>
             </div>
           )}
           {version && previewError && !streaming && (

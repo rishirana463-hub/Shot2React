@@ -1,3 +1,4 @@
+import { PreviewRenderError } from "../apps/api/src/visual";
 import { afterEach, expect, it, vi } from "vitest";
 import { GeminiProvider, describeGeminiError } from "../apps/api/src/model";
 import { generate, type ProviderInput } from "../apps/api/src/llm";
@@ -11,7 +12,13 @@ vi.mock("../apps/api/src/config", () => ({
 }));
 const scoreVisual = vi.hoisted(() => vi.fn());
 const rendererAvailable = vi.hoisted(() => vi.fn(async () => true));
-vi.mock("../apps/api/src/visual", () => ({ scoreVisual, rendererAvailable }));
+const verifyRender = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../apps/api/src/visual", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../apps/api/src/visual")>()),
+  scoreVisual,
+  rendererAvailable,
+  verifyRender,
+}));
 afterEach(() => {
   vi.unstubAllGlobals();
   scoreVisual.mockReset();
@@ -151,21 +158,20 @@ it("uses the image, analysis, plan and critique and streams only the checked fin
   expect(scoreVisual).not.toHaveBeenCalled();
 }, 15000);
 
-it("repairs the actual failing module with compiler diagnostics before the review", async () => {
+it("keeps TSX type-only diagnostics as warnings", async () => {
   const broken = project("{title}");
   broken.files[1].content =
     "const title: number = 'WrongType'; " + broken.files[1].content;
-  const requests = model(analysis, plan, broken, project("Fixed"), approved);
+  const requests = model(analysis, plan, broken, approved);
   const result = await run();
-  expect(result.code).toContain("Fixed");
-  expect(requests[3]).toContain("WrongType");
-  expect(requests[3]).toContain("components/Title.tsx");
-  expect(requests[3]).toMatch(/not assignable to type/);
+  expect(result.code).toContain("WrongType");
+  expect(requests).toHaveLength(4);
+  expect(result.artifact?.warnings).toMatch(/TS2322/);
 }, 15000);
 
-it("stops after two unsuccessful repairs without publishing a draft", async () => {
+it("stops after three unsuccessful repairs without publishing a draft", async () => {
   const bad = project("{MissingTitle}");
-  const requests = model(analysis, plan, bad, bad, bad);
+  const requests = model(analysis, plan, bad, bad, bad, bad);
   const deltas: string[] = [];
   await expect(
     (async () => {
@@ -173,7 +179,8 @@ it("stops after two unsuccessful repairs without publishing a draft", async () =
         if (event.type === "delta") deltas.push(event.text);
     })(),
   ).rejects.toThrow(/MissingTitle/);
-  expect(requests).toHaveLength(5);
+  expect(requests).toHaveLength(6);
+  expect(requests[5]).toMatch(/simpler/i);
   expect(deltas).toEqual([]);
 }, 15000);
 
@@ -364,4 +371,96 @@ it("identifies a provider timeout independently of user cancellation", async () 
   expect(
     describeGeminiError(new DOMException("canceled", "AbortError")),
   ).toBeUndefined();
+});
+
+const one = (content: string) => ({ files: [{ path: "App.tsx", content }] });
+const fixed = one("export default function App(){return <div>Fixed</div>}");
+it.each([
+  [
+    "invalid JSX",
+    "export default function App(){return <h1></div>}",
+    /closing tag/,
+  ],
+  [
+    "external image",
+    "import Photo from 'next/image'; export default function App(){return <Photo/>}",
+    /Cannot import/,
+  ],
+  [
+    "invalid icon",
+    "import {NoSuchIcon} from 'lucide-react';export default function App(){return <NoSuchIcon/>}",
+    /NoSuchIcon/,
+  ],
+  [
+    "undefined component",
+    "export default function App(){return <Lost/>}",
+    /Lost/,
+  ],
+  [
+    "external font",
+    "import 'https://example.org/font.css';export default function App(){return <main/>}",
+    /Cannot import/,
+  ],
+  [
+    "inline waveform height",
+    "export default function App(){return <div style={{height:12}}/>}",
+    /style/,
+  ],
+  [
+    "dynamic Tailwind",
+    "export default function App(){const h='h-4';return <div className={'bg-orange-500 '+h}/>}",
+    /static Tailwind/,
+  ],
+] as const)(
+  "repairs %s using the diagnostic and previous source",
+  async (_label, source, expected) => {
+    const requests = model(analysis, plan, one(source), fixed, approved);
+    expect((await run()).code).toContain("Fixed");
+    const prompt = JSON.parse(requests[3]).contents[0].parts.at(-1).text;
+    const context = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+    expect(context.diagnostics).toMatch(expected);
+    expect(context.files[0].content).toBe(source);
+  },
+  15000,
+);
+it("uses the third repair for a simpler TSX pass and keeps a valid draft if review fails checks", async () => {
+  const broken = one("export default function App(){return <Lost/>}");
+  const requests = model(analysis, plan, broken, broken, broken, fixed, {
+    issues: ["bad"],
+    ...broken,
+  });
+  const result = await run();
+  expect(result.code).toContain("Fixed");
+  expect(requests[5]).toMatch(/simpler/i);
+  expect(requests[5]).toContain("Lost");
+}, 15000);
+it("repairs an offline runtime exception with prior source and a controlled diagnostic", async () => {
+  verifyRender.mockRejectedValueOnce(
+    new PreviewRenderError("TypeError: Cannot read properties of undefined"),
+  );
+  const requests = model(
+    analysis,
+    plan,
+    one("export default function App(){throw new Error('boom')}"),
+    fixed,
+    approved,
+  );
+  expect((await run()).code).toContain("Fixed");
+  expect(requests[3]).toContain(
+    "TypeError: Cannot read properties of undefined",
+  );
+  expect(requests[3]).toContain("boom");
+}, 15000);
+
+it("ignores a malformed optional review after a verified single-file generation", async () => {
+  model(analysis, plan, fixed, { issues: "invalid", files: [] });
+  expect((await run()).code).toContain("Fixed");
+});
+it("does not spend repairs or send host errors to Gemini when the renderer cannot launch", async () => {
+  verifyRender.mockRejectedValueOnce(
+    new Error("Unable to start sandboxed Chromium for visual comparison."),
+  );
+  const requests = model(analysis, plan, fixed, approved);
+  await expect(run()).rejects.toThrow(/sandboxed Chromium/);
+  expect(requests).toHaveLength(3);
 });

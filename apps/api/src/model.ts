@@ -121,6 +121,17 @@ export class InvalidModelResponse extends Error {}
 
 export class InvalidGeneratedCode extends Error {}
 
+export function previewDiagnostic(message: string) {
+  const text = config.LLM_API_KEY
+    ? message.replaceAll(config.LLM_API_KEY, "[redacted]")
+    : message;
+  return text
+    .replace(/AIza[\w-]+/g, "[redacted]")
+    .replace(/https?:\/\/\S+/gi, "[external URL]")
+    .replace(/[A-Z]:[\\/][^\n]+/gi, "[local path]")
+    .slice(0, 1600);
+}
+
 // The SDK includes the raw provider body in ApiError.message. Extract only
 // recognized metadata. Never forward the body, diagnostics or model output.
 function details(error: ApiError): { reason?: string; retryDelay?: string }[] {

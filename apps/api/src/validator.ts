@@ -122,7 +122,6 @@ const elements = new Set([
   "track",
 ]);
 const attributes = new Set([
-  "style",
   "srcdoc",
   "srcset",
   "imagesrcset",
@@ -197,6 +196,17 @@ function checkAttribute({ node, parent }: NodePath<t.JSXAttribute>) {
   const value = t.isJSXExpressionContainer(node.value)
     ? node.value.expression
     : node.value;
+  if (name === "style")
+    throw new Error(
+      `${node.loc?.start.line}:${(node.loc?.start.column ?? 0) + 1}: Unsupported attribute: style. Use literal Tailwind utilities or numeric SVG geometry attributes.`,
+    );
+  // Local SVG paint references cannot fetch a remote image.
+  if (
+    (name === "fill" || name === "stroke") &&
+    t.isStringLiteral(value) &&
+    /^url\(#[A-Za-z_][\w.-]*\)$/.test(value.value)
+  )
+    return;
   if (attributes.has(name)) throw new Error(`Unsupported attribute: ${name}`);
   if (cssAttributes.has(name.replaceAll("-", "")) && !safeCss(value))
     throw new Error(

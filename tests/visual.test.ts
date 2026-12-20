@@ -113,3 +113,13 @@ it("rejects excessive dimensions and honors cancellation before and during a ren
     scoreVisual(original, code, AbortSignal.timeout(500)),
   ).rejects.toMatchObject({ name: "TimeoutError" });
 });
+
+it("identifies the runtime failure without forwarding arbitrary page content", async () => {
+  await expect(
+    scoreVisual(
+      await reference(),
+      "export default function App(){ const value = undefined; return <main>{value.privateMarker}</main> }",
+      AbortSignal.timeout(20_000),
+    ),
+  ).rejects.toThrow(/^TypeError: Cannot read properties of undefined$/);
+}, 25_000);

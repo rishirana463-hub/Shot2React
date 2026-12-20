@@ -2,6 +2,8 @@ import { fork } from "node:child_process";
 import sharp from "sharp";
 import { compareVisual, type Layout } from "./renderer/compare.js";
 
+export class PreviewRenderError extends Error {}
+
 type Render = { screenshot: Buffer; layout: Layout };
 
 function capture(
@@ -36,10 +38,18 @@ function capture(
       setTimeout(() => worker.kill("SIGKILL"), 1500).unref();
     };
     signal.addEventListener("abort", cancel, { once: true });
-    worker.once("message", (result: Render | { error: string }) => {
-      if ("error" in result) reject(new Error(result.error));
-      else resolve(result);
-    });
+    worker.once(
+      "message",
+      (result: Render | { error: string; invalidCode: boolean }) => {
+        if ("error" in result)
+          reject(
+            result.invalidCode
+              ? new PreviewRenderError(result.error)
+              : new Error(result.error),
+          );
+        else resolve(result);
+      },
+    );
     worker.once("error", reject);
     worker.once("exit", () => {
       signal.removeEventListener("abort", cancel);
@@ -69,7 +79,17 @@ export function rendererAvailable() {
   ));
 }
 
-export async function scoreVisual(
+export async function verifyRender(
+  image: Buffer,
+  code: string,
+  signal: AbortSignal,
+) {
+  // Fast mode remains usable on hosts without sandboxed Chromium.
+  if (!(await rendererAvailable())) return;
+  await renderAtReferenceSize(image, code, signal);
+}
+
+async function renderAtReferenceSize(
   image: Buffer,
   code: string,
   signal: AbortSignal,
@@ -82,8 +102,20 @@ export async function scoreVisual(
     throw new Error("Screenshot dimensions exceed the visual renderer limit.");
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   deadline.throwIfAborted();
-  const { screenshot, layout } = await capture(code, width, height, deadline);
+  return capture(code, width, height, deadline);
+}
+
+export async function scoreVisual(
+  image: Buffer,
+  code: string,
+  signal: AbortSignal,
+) {
+  const { screenshot, layout } = await renderAtReferenceSize(
+    image,
+    code,
+    signal,
+  );
   const result = await compareVisual(image, screenshot, layout);
-  deadline.throwIfAborted();
+  signal.throwIfAborted();
   return result;
 }

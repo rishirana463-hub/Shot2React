@@ -80,7 +80,7 @@ function declaration(path: string) {
   return cache.get(path);
 }
 
-function compile(
+function typeDiagnostics(
   files: Map<string, string>,
   resolve: Resolve,
   typescript: boolean,
@@ -139,21 +139,37 @@ function compile(
     },
     host,
   );
-  const errors = ts.getPreEmitDiagnostics(program);
-  if (errors.length)
-    throw new Error(
-      errors
-        .slice(0, 5)
-        .map(({ file, start, messageText, code }) => {
-          const pos = file?.getLineAndCharacterOfPosition(start ?? 0);
-          const where =
-            file && pos
-              ? `${file.fileName.slice(1)}:${pos.line + 1}:${pos.character + 1}`
-              : "Project";
-          return `${where} TS${code}: ${ts.flattenDiagnosticMessageText(messageText, "\n")}`;
-        })
-        .join("\n"),
-    );
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  // Missing exports can leave a JSX tag undefined even when esbuild can
+  // transpile it. Keep these link failures separate from type-only warnings.
+  const linkErrors = diagnostics.filter(({ code, file, start }) => {
+    if (![1192, 2305, 2307, 2459, 2613, 2614, 2724].includes(code))
+      return false;
+    // Both "import type" and "import { type T }" disappear at runtime.
+    if (file && start !== undefined) {
+      const erased = (node: ts.Node): boolean =>
+        node.pos <= start &&
+        start < node.end &&
+        (ts.isTypeOnlyImportDeclaration(node) ||
+          !!ts.forEachChild(node, erased));
+      if (erased(file)) return false;
+    }
+    return true;
+  });
+  const blocking = typescript ? linkErrors : diagnostics;
+  const message = (blocking.length ? blocking : diagnostics)
+    .slice(0, 5)
+    .map(({ file, start, messageText, code }) => {
+      const pos = file?.getLineAndCharacterOfPosition(start ?? 0);
+      const where =
+        file && pos
+          ? `${file.fileName.slice(1)}:${pos.line + 1}:${pos.character + 1}`
+          : "Project";
+      return `${where} TS${code}: ${ts.flattenDiagnosticMessageText(messageText, "\n")}`;
+    })
+    .join("\n");
+  if (blocking.length) throw new Error(message);
+  return message;
 }
 
 export async function checkFiles(
@@ -205,7 +221,6 @@ export async function checkFiles(
       );
     }
   }
-  compile(modules, resolve, typescript);
   const output = await build({
     entryPoints: [entry],
     bundle: true,
@@ -240,8 +255,11 @@ export async function checkFiles(
       },
     ],
   });
+  const code = validateCode(output.outputFiles[0].text);
+  const warnings = typeDiagnostics(modules, resolve, typescript);
   return {
     files: Object.fromEntries(modules),
-    code: validateCode(output.outputFiles[0].text),
+    code,
+    warnings,
   };
 }

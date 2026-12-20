@@ -68,6 +68,30 @@ export async function buildPreview(code: string) {
     </head><body><div id="root"></div><script>${script}</script></body></html>`;
 }
 
+// Forward only known browser diagnostics. Page-controlled strings can include
+// source snippets, URLs or data that should never enter the repair prompt.
+export class PreviewRuntimeError extends Error {
+  constructor(error: Error) {
+    const reason =
+      /^(?:TypeError: )?(Cannot read properties of (?:undefined|null))\b/.exec(
+        error.message,
+      )?.[1];
+    const kind = [
+      "TypeError",
+      "ReferenceError",
+      "RangeError",
+      "SyntaxError",
+    ].includes(error.name)
+      ? error.name
+      : "Error";
+    super(
+      reason
+        ? "TypeError: " + reason
+        : kind + ": Component threw during render.",
+    );
+  }
+}
+
 export async function renderPreview(
   browser: Browser,
   html: string,
@@ -85,10 +109,6 @@ export async function renderPreview(
     const url = "https://preview.invalid/";
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
-    let failed = false;
-    page.on("pageerror", () => {
-      failed = true;
-    });
     await context.route("**/*", (route) => route.abort());
     await context.routeWebSocket("**/*", (socket) => socket.close());
     await context.route(
@@ -101,9 +121,17 @@ export async function renderPreview(
         }),
       { times: 1 },
     );
-    await page.goto(url);
-    await page.locator("#root > *").first().waitFor({ state: "attached" });
-    if (failed) throw new Error("Component failed to render.");
+    const crashed = new Promise<never>((_, reject) => {
+      page.once("pageerror", (error) => reject(new PreviewRuntimeError(error)));
+    });
+    await Promise.race([
+      crashed,
+      page
+        .goto(url)
+        .then(() =>
+          page.locator("#root > *").first().waitFor({ state: "attached" }),
+        ),
+    ]);
     return page;
   } catch (error) {
     await context.close();

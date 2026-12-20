@@ -117,11 +117,6 @@ describe("static project checks", () => {
   it.each([
     [
       "App.tsx",
-      "export default function App(){ const n: number = 'bad'; return <div>{n}</div> }",
-      /App.tsx.*TS2322/,
-    ],
-    [
-      "App.tsx",
       "export default function App(){ return <MissingCard/> }",
       /MissingCard/,
     ],
@@ -150,11 +145,6 @@ describe("static project checks", () => {
     ["App.tsx", 'import x = require("node:fs"); ' + app, /import|require/i],
     ["App.tsx", 'type X = typeof import("node:fs"); ' + app, /import/i],
     ["App.jsx", 'export default "script"', /default|JSX/i],
-    [
-      "App.tsx",
-      "export default function App(props: { name: string }){return <div>{props.name}</div>}",
-      /name/,
-    ],
     [
       "App.tsx",
       "// @ts-nocheck\nexport default function App(){ return <Missing/> }",
@@ -188,4 +178,42 @@ describe("static project checks", () => {
       ),
     ).rejects.toThrow(path === "hooks/unused.ts" ? /fetch/ : /path|file/i);
   });
+});
+
+it("reports strict prop and assignment warnings separately from TSX transpilation", async () => {
+  const { checkFiles } = await import("../apps/api/src/check-files");
+  const result = await checkFiles(
+    {
+      "App.tsx":
+        "export default function App(props: { name:string }){ const n:number='bad'; return <div>{n}{props.name}</div> }",
+    },
+    true,
+  );
+  expect(result.code).toContain("bad");
+  expect(result.warnings).toMatch(/App.tsx.*TS2322/);
+  expect(result.warnings).toContain("name");
+});
+
+it("allows local SVG gradient paint while rejecting external paint servers", () => {
+  const paint = (url: string) =>
+    validateCode(
+      'export default function App(){return <svg><circle fill="url(' +
+        url +
+        ')" /></svg>}',
+    );
+  expect(paint("#vinyl")).toContain("url(#vinyl)");
+  expect(() => paint("https://example.test/#vinyl")).toThrow();
+});
+
+it("keeps missing type-only exports as warnings when the import is erased", async () => {
+  const { checkFiles } = await import("../apps/api/src/check-files");
+  const result = await checkFiles(
+    {
+      "App.tsx":
+        "import type { AbsentProps } from 'react'; export default function App(props: AbsentProps){ return <main>Ready</main> }",
+    },
+    true,
+  );
+  expect(result.code).not.toContain("AbsentProps");
+  expect(result.warnings).toContain("AbsentProps");
 });

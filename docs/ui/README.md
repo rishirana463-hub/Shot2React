@@ -25,3 +25,30 @@ Use forest ink on cool mist with saturated emerald actions and citron highlights
 - Sort the project collection across cursor boundaries. Verify duplicate titles.
 - Add desktop splits, stage feedback, timeline, local editors and export styling. Verify preview isolation and quota behavior.
 - Check lint, types, Vitest, Playwright, responsive screenshots, dark contrast and production asset sizes.
+
+
+## Results
+
+The desktop workspace now shows chat, highlighted source and a live preview together. Split mode starts at 1120px. Smaller windows keep the two viewing tabs and stack the composer below the preview on phones. Live history thumbnails are opt-in to limit concurrent sandbox instances. The selected colors and fonts update the token preview locally. Regenerate submits one explicit request.
+
+The production build emitted 1,559,129 bytes of JS and CSS across all chunks (+1.21%), or 459,653 bytes compressed separately with Node gzip (+1.42%). The baseline used the same calculation. Fonts and third-party sandbox downloads are excluded from both totals.
+
+### Screenshot index
+
+| Screen | 390 px | 820 px | 1440 px |
+| --- | --- | --- | --- |
+| Landing | [before](landing-before-390.png) · [after](landing-after-390.png) | [before](landing-before-820.png) · [after](landing-after-820.png) | [before](landing-before-1440.png) · [after](landing-after-1440.png) |
+| Sign-in | [before](login-before-390.png) · [after](login-after-390.png) | [before](login-before-820.png) · [after](login-after-820.png) | [before](login-before-1440.png) · [after](login-after-1440.png) |
+| Empty library | [before](empty-before-390.png) · [after](empty-after-390.png) | [before](empty-before-820.png) · [after](empty-after-820.png) | [before](empty-before-1440.png) · [after](empty-after-1440.png) |
+| Library | [before](library-before-390.png) · [after](library-after-390.png) | [before](library-before-820.png) · [after](library-after-820.png) | [before](library-before-1440.png) · [after](library-after-1440.png) |
+| Workspace | [before](workspace-before-390.png) · [after](workspace-after-390.png) | [before](workspace-before-820.png) · [after](workspace-after-820.png) | [before](workspace-before-1440.png) · [after](workspace-after-1440.png) |
+| Compare | [before](compare-before-390.png) · [after](compare-after-390.png) | [before](compare-before-820.png) · [after](compare-after-820.png) | [before](compare-before-1440.png) · [after](compare-after-1440.png) |
+| Region | [before](region-before-390.png) · [after](region-after-390.png) | [before](region-before-820.png) · [after](region-after-820.png) | [before](region-before-1440.png) · [after](region-after-1440.png) |
+| Design tokens | [before](tokens-before-390.png) · [after](tokens-after-390.png) | [before](tokens-before-820.png) · [after](tokens-after-820.png) | [before](tokens-before-1440.png) · [after](tokens-after-1440.png) |
+| Export | [before](export-before-390.png) · [after](export-after-390.png) | [before](export-before-820.png) · [after](export-after-820.png) | [before](export-before-1440.png) · [after](export-after-1440.png) |
+| Dark workspace | [after](night-after-390.png) | [after](night-after-820.png) | [after](night-after-1440.png) |
+| Command palette | [after](commands-after-390.png) | [after](commands-after-820.png) | [after](commands-after-1440.png) |
+
+Baseline screens use commit 7158204. The before workspace shows Sandpack loading. The after workspace waits for visible preview content. The region and token comparisons use fixture analysis and a private example screenshot. Their baseline dialogs were captured separately from the original code. The dark workspace and command palette are new.
+
+Run `$env:CAPTURE_UI="1"; npx playwright test audit.spec.ts` in PowerShell to refresh the after images. The test uses an isolated account with the preset generator and intercepts configuration and project data for the Gemini-only dialogs. It checks page errors, width overflow and selected axe WCAG A/AA rules. These checks do not establish full WCAG conformance or live Gemini quality.

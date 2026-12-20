@@ -30,7 +30,11 @@ import { getImage } from "./storage.js";
 import { frame, sendFrame } from "./stream.js";
 import { mediaLinks } from "./media-links.js";
 import { reportFailure, type ErrorTracker } from "./telemetry.js";
-import { describeGeminiError } from "./model.js";
+import {
+  describeGeminiError,
+  InvalidGeneratedCode,
+  previewDiagnostic,
+} from "./model.js";
 import { generate, RendererUnavailable, type GenerationEvent } from "./llm.js";
 import { validateCode } from "./validator.js";
 import { listProjects } from "./projects.js";
@@ -864,6 +868,9 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         finish("done", {
           id: reserved.id,
           code,
+          warnings: artifact?.warnings
+            ? previewDiagnostic(artifact.warnings)
+            : undefined,
           versionNo: reserved.versionNo,
         });
       } catch (error) {
@@ -901,6 +908,11 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         );
         finish("error", {
           code: failureCode,
+          details:
+            failureCode === "GENERATION_INVALID_CODE" &&
+            error instanceof InvalidGeneratedCode
+              ? previewDiagnostic(error.message)
+              : undefined,
           message: canceled
             ? "Generation canceled. No credit used."
             : timedOut

@@ -386,3 +386,26 @@ it("shows the server's Gemini retry interval after an SSE failure", async () => 
   expect((await screen.findByRole("alert")).textContent).toBe(message);
   expect(screen.queryByLabelText("Generation progress")).toBeNull();
 });
+
+it("keeps the specific preview check in a closed disclosure until requested", async () => {
+  await openWorkspace("gemini");
+  const previous = globalThis.fetch;
+  const detail = "App.tsx:3:9 TS2304: Cannot find name 'Title'.";
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.endsWith("/generations")
+      ? Promise.resolve(
+          new Response(
+            "event: error\ndata: " +
+              JSON.stringify({ message: "Preview failed.", details: detail }) +
+              "\n\n",
+          ),
+        )
+      : previous(url, init),
+  );
+  change("Generation instructions", "Update");
+  click("Refine");
+  const summary = await screen.findByText("Preview check details");
+  expect(summary.closest("details")?.open).toBe(false);
+  fireEvent.click(summary);
+  expect(screen.getByText(detail)).toBeTruthy();
+});

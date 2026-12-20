@@ -64,10 +64,40 @@ test("a mobile creator uploads two states, names a version, compares and undoes 
     .click();
   await page.getByLabel("Reference screenshot").selectOption("1");
   await expect(page.getByAltText("Reference screenshot 2")).toBeVisible();
+  const diagnostic = "App.tsx:3:9 TS2304: Cannot find name 'Title'.";
+  await page.route(
+    "**/api/projects/*/generations",
+    (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body:
+          "event: error\ndata: " +
+          JSON.stringify({
+            code: "GENERATION_INVALID_CODE",
+            message: "Preview checks failed. No credit used.",
+            details: diagnostic,
+          }) +
+          "\n\n",
+      }),
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+  const summary = page.getByText("Preview check details");
+  await expect(summary).toBeVisible();
+  await expect(page.getByText(diagnostic)).toBeHidden();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(diagnostic)).toBeVisible();
+  await fits();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByText(diagnostic)).toBeVisible();
+  await fits();
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Generate", exact: true }).click();
   await expect(page.locator(".version-item")).toHaveCount(1, {
     timeout: 15000,
   });
+  await expect(summary).toHaveCount(0);
   await page.getByRole("button", { name: "Name version" }).click();
   await page.getByLabel("Version name").fill("Shop");
   await page.getByRole("button", { name: "Save name" }).click();

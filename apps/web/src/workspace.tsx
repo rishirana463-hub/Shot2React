@@ -351,6 +351,11 @@ function ProjectWorkspace() {
     [referenceIndex, setReferenceIndex] = useState(0),
     [sourcePath, setSourcePath] = useState(""),
     [error, setError] = useState(""),
+    [checkDetails, setCheckDetails] = useState(""),
+    [typeWarning, setTypeWarning] = useState<{
+      versionNo: number;
+      text: string;
+    }>(),
     [previewFailure, setPreviewFailure] = useState<{
       versionId: string;
       message: string;
@@ -412,6 +417,8 @@ function ProjectWorkspace() {
     if (streaming) return;
     setRegion(undefined);
     setSelected(v.version_no);
+    setError("");
+    setCheckDetails("");
     setOptions(v.options);
     setSourcePath("");
     setPreviewFailure(null);
@@ -451,11 +458,13 @@ function ProjectWorkspace() {
         ? region
         : undefined;
     if (target && !instruction.trim()) {
+      setCheckDetails("");
       setError("Describe what to change in the selected area.");
       promptRef.current?.focus();
       return;
     }
     setError("");
+    setCheckDetails("");
     setStream("");
     setStage("Starting generation…");
     setSourcePath("");
@@ -521,8 +530,19 @@ function ProjectWorkspace() {
             if (config?.provider === "fake") setStage("Generating React files");
             setStream((s) => s + event.data.text);
           }
-          if (event.event === "error") throw new Error(event.data.message);
-          if (event.event === "done") accept(event.data.versionNo);
+          if (event.event === "error") {
+            if (typeof event.data.details === "string")
+              setCheckDetails(event.data.details);
+            throw new Error(event.data.message);
+          }
+          if (event.event === "done") {
+            if (typeof event.data.warnings === "string")
+              setTypeWarning({
+                versionNo: event.data.versionNo,
+                text: event.data.warnings,
+              });
+            accept(event.data.versionNo);
+          }
         }
       }
       if (!done)
@@ -1002,6 +1022,20 @@ function ProjectWorkspace() {
               </div>
             )}
             <ErrorMessage error={error} />
+            {error && checkDetails ? (
+              <details className="check-details">
+                <summary>Preview check details</summary>
+                <pre tabIndex={0}>{checkDetails}</pre>
+              </details>
+            ) : !streaming &&
+              !error &&
+              typeWarning &&
+              typeWarning.versionNo === version?.version_no ? (
+              <details className="check-details">
+                <summary>TypeScript warnings</summary>
+                <pre tabIndex={0}>{typeWarning.text}</pre>
+              </details>
+            ) : null}
             {atLimit && (
               <div className="error-message">
                 Daily limit reached. Resets{" "}

@@ -468,3 +468,22 @@
 .workspace-layout input[type="checkbox"] {
   accent-color: var(--green);
 }
+
+.check-details {
+  color: var(--ink);
+  font-size: 13px;
+  min-width: 0;
+}
+.check-details summary {
+  cursor: pointer;
+  padding-block: 6px;
+  font-weight: 600;
+}
+.check-details pre {
+  margin: 0 0 6px;
+  max-height: 8em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 var(--mono);
+}

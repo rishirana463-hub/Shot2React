@@ -217,6 +217,45 @@ describe("Project and generation API (real PostgreSQL)", () => {
       }
     },
   );
+  it("returns the final preview diagnostic without secrets or charging the user", async () => {
+    const user = await account();
+    const item = await project(user.cookie);
+    const before = {
+      LLM_PROVIDER: config.LLM_PROVIDER,
+      LLM_API_KEY: config.LLM_API_KEY,
+    };
+    const marker = "private-test-only-value";
+    const { InvalidGeneratedCode } = await import("../apps/api/src/model");
+    const spy = vi
+      .spyOn(await import("../apps/api/src/llm"), "generate")
+      .mockImplementationOnce(async function* () {
+        yield { type: "stage", text: "Checking code" };
+        throw new InvalidGeneratedCode(
+          "App.tsx:3:9 TS2304: Cannot find name 'Title'. " + marker,
+        );
+      });
+    try {
+      Object.assign(config, { LLM_PROVIDER: "gemini", LLM_API_KEY: marker });
+      const response = await request(app)
+        .post("/api/projects/" + item.id + "/generations")
+        .set("Cookie", user.cookie)
+        .send(body)
+        .expect(200);
+      const failure = frames(response.text).find(
+        (event) => event.event === "error",
+      );
+      expect(failure?.data).toMatchObject({
+        code: "GENERATION_INVALID_CODE",
+        details: expect.stringContaining("TS2304: Cannot find name 'Title'."),
+      });
+      expect(response.text).not.toContain(marker);
+      const me = await request(app).get("/api/me").set("Cookie", user.cookie);
+      expect(me.body.usage.used).toBe(0);
+    } finally {
+      spy.mockRestore();
+      Object.assign(config, before);
+    }
+  });
   it("saves the validated source files and analysis across immutable restores", async () => {
     const user = await account();
     const p = await project(user.cookie);

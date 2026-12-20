@@ -30,6 +30,7 @@ import { getImage } from "./storage.js";
 import { frame, sendFrame } from "./stream.js";
 import { mediaLinks } from "./media-links.js";
 import { reportFailure, type ErrorTracker } from "./telemetry.js";
+import { describeGeminiError } from "./model.js";
 import { generate, RendererUnavailable, type GenerationEvent } from "./llm.js";
 import { validateCode } from "./validator.js";
 import { listProjects } from "./projects.js";
@@ -867,15 +868,25 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         });
       } catch (error) {
         const canceled = controller.signal.aborted && !timedOut;
+        const failure =
+          !canceled && !timedOut && config.LLM_PROVIDER === "gemini"
+            ? describeGeminiError(error)
+            : undefined;
         const failureCode = timedOut
           ? "TIMEOUT"
           : canceled
             ? "CANCELED"
             : error instanceof RendererUnavailable
               ? "RENDERER_UNAVAILABLE"
-              : "GENERATION_FAILED";
+              : (failure?.code ?? "GENERATION_FAILED");
         if (!canceled)
-          reportFailure(req, track, "generation", timedOut ? 504 : 500);
+          reportFailure(
+            req,
+            track,
+            "generation",
+            timedOut ? 504 : (failure?.status ?? 500),
+            failureCode,
+          );
         await db.query(
           "UPDATE generations SET status=$1,error_code=$2,prompt_tokens=$5,completion_tokens=$6,estimated_usd=$7 WHERE id=$3 AND status=$4",
           [
@@ -896,7 +907,9 @@ export async function createApp(db: Database, track?: ErrorTracker) {
               ? "The AI took too long. Please retry. No credit used."
               : error instanceof RendererUnavailable
                 ? error.message
-                : "Generation could not complete. Please retry. No credit used.",
+                : failure
+                  ? failure.message + " No credit used."
+                  : "Generation could not complete. Please retry. No credit used.",
         });
       } finally {
         req.log.info(

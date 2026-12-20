@@ -136,6 +136,87 @@ describe("Project and generation API (real PostgreSQL)", () => {
     const cookie = response.headers["set-cookie"][0].split(";")[0];
     return { id: response.body.id as string, cookie };
   }
+  it.each([
+    [401, "GEMINI_AUTH", /API key/i],
+    [400, "GEMINI_AUTH", /API key/i],
+    [404, "GEMINI_MODEL", /model.*unavailable/i],
+    [429, "GEMINI_RATE_LIMIT", /retry in 17 seconds/i],
+    [200, "GEMINI_RESPONSE", /invalid.*response/i],
+  ] as const)(
+    "returns a sanitized Gemini failure for HTTP %i and releases the credit",
+    async (status, code, message) => {
+      const track = vi.fn();
+      app = await createApp(db, track);
+      const user = await account();
+      const item = await project(user.cookie);
+      const before = {
+        LLM_PROVIDER: config.LLM_PROVIDER,
+        LLM_API_KEY: config.LLM_API_KEY,
+      };
+      const marker = "private-test-only-value";
+      const mock = vi.fn(async () =>
+        Response.json(
+          status === 200
+            ? {
+                candidates: [
+                  {
+                    finishReason: "STOP",
+                    content: { parts: [{ text: marker }] },
+                  },
+                ],
+              }
+            : {
+                error: {
+                  code: status,
+                  message: marker,
+                  details:
+                    status === 429
+                      ? [
+                          {
+                            "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                            retryDelay: "16.5s",
+                          },
+                        ]
+                      : status === 400
+                        ? [{ reason: "API_KEY_INVALID" }]
+                        : [],
+                },
+              },
+          { status },
+        ),
+      );
+      vi.stubGlobal("fetch", mock);
+      try {
+        Object.assign(config, { LLM_PROVIDER: "gemini", LLM_API_KEY: marker });
+        const response = await request(app)
+          .post("/api/projects/" + item.id + "/generations")
+          .set("Cookie", user.cookie)
+          .send(body)
+          .expect(200);
+        const failure = frames(response.text).find(
+          (event) => event.event === "error",
+        );
+        expect(failure?.data).toMatchObject({
+          code,
+          message: expect.stringMatching(message),
+        });
+        expect(response.text).not.toContain(marker);
+        expect(track).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reason: code,
+            status: status === 200 ? 502 : status,
+          }),
+        );
+        expect(JSON.stringify(track.mock.calls)).not.toContain(marker);
+        expect(mock).toHaveBeenCalledTimes(1);
+        const me = await request(app).get("/api/me").set("Cookie", user.cookie);
+        expect(me.body.usage.used).toBe(0);
+      } finally {
+        Object.assign(config, before);
+        vi.unstubAllGlobals();
+      }
+    },
+  );
   it("saves the validated source files and analysis across immutable restores", async () => {
     const user = await account();
     const p = await project(user.cookie);

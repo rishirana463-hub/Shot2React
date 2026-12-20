@@ -364,3 +364,25 @@ it("inspects JSX by keyboard and rejects malformed or unrelated frame messages",
   send(0);
   expect(inspected()).toBeUndefined();
 });
+
+it("shows the server's Gemini retry interval after an SSE failure", async () => {
+  await openWorkspace("gemini");
+  const previous = globalThis.fetch;
+  const message =
+    "Gemini rate limit reached. Retry in 17 seconds. No credit used.";
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.endsWith("/generations")
+      ? Promise.resolve(
+          new Response(
+            "event: error\ndata: " +
+              JSON.stringify({ code: "GEMINI_RATE_LIMIT", message }) +
+              "\n\n",
+          ),
+        )
+      : previous(url, init),
+  );
+  change("Generation instructions", "Change the title");
+  click("Refine");
+  expect((await screen.findByRole("alert")).textContent).toBe(message);
+  expect(screen.queryByLabelText("Generation progress")).toBeNull();
+});

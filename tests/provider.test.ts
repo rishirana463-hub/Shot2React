@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { GeminiProvider, describeGeminiError } from "../apps/api/src/model";
 import { generate, type ProviderInput } from "../apps/api/src/llm";
 
 vi.mock("../apps/api/src/config", () => ({
@@ -71,27 +72,24 @@ function model(...replies: unknown[]) {
     if (reply === undefined) throw new Error("Unexpected model request");
     if (typeof reply === "number")
       return new Response("Model error", { status: reply });
-    const text = JSON.stringify(reply);
-    const chunks = [text.slice(0, 4), text.slice(4)].map(
-      (part, index) =>
-        "data: " +
-        JSON.stringify({
-          candidates: [
-            {
-              content: { role: "model", parts: [{ text: part }] },
-              finishReason: index ? "STOP" : undefined,
-            },
-          ],
-          usageMetadata: {
-            promptTokenCount: 20,
-            candidatesTokenCount: index ? 5 : 1,
-            thoughtsTokenCount: 2,
-          },
-        }) +
-        "\n\n",
-    );
-    return new Response(chunks.join(""), {
-      headers: { "Content-Type": "text/event-stream" },
+    // Structured steps need a complete document. Simulate a broken SSE
+    // segment on the old transport, even with a successful HTTP status.
+    if (String(_url).includes(":streamGenerateContent"))
+      return new Response('data: {"candidates":', {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    return Response.json({
+      candidates: [
+        {
+          content: { role: "model", parts: [{ text: JSON.stringify(reply) }] },
+          finishReason: "STOP",
+        },
+      ],
+      usageMetadata: {
+        promptTokenCount: 20,
+        candidatesTokenCount: 5,
+        thoughtsTokenCount: 2,
+      },
     });
   });
   return requests;
@@ -318,4 +316,52 @@ it("propagates cancellation to the model stream without retries", async () => {
     name: "AbortError",
   });
   expect(request).toHaveBeenCalledOnce();
+});
+
+it("requests a complete structured repair with actionable static class diagnostics", async () => {
+  const invalid = project("Broken");
+  invalid.files[1].content =
+    'export function Title(){const css="p-2";return <h1 className={css}>Title</h1>}';
+  const requests = model(analysis, plan, invalid, project("Fixed"), approved);
+  const result = await run();
+  expect(result.code).toContain("Fixed");
+  expect(JSON.parse(requests[3]).contents[0].parts[0].text).toMatch(
+    /className=.*literal/i,
+  );
+  expect(requests[3]).toContain("components/Title.tsx: 1:");
+}, 15000);
+
+it("warns at startup about a missing model without printing the provider body", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      { error: { message: "sensitive internal details" } },
+      { status: 404 },
+    ),
+  );
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await new GeminiProvider().checkModel();
+    expect(warn).toHaveBeenCalledWith(
+      "Gemini startup check:",
+      expect.stringMatching(/LLM_MODEL/),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("sensitive");
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it("identifies a provider timeout independently of user cancellation", async () => {
+  const failure = new DOMException("request info", "TimeoutError");
+  vi.stubGlobal("fetch", async () => {
+    throw failure;
+  });
+  await expect(run()).rejects.toBe(failure);
+  expect(describeGeminiError(failure)).toMatchObject({
+    code: "GEMINI_TIMEOUT",
+    status: 504,
+  });
+  expect(
+    describeGeminiError(new DOMException("canceled", "AbortError")),
+  ).toBeUndefined();
 });

@@ -1,7 +1,9 @@
 import { createDatabase } from "./db.js";
 import { createApp, activeStreams } from "./app.js";
+import { GeminiProvider } from "./model.js";
 import { config } from "./config.js";
 import { cleanup, startCleanupJob } from "./cleanup.js";
+if (config.LLM_PROVIDER === "gemini") void new GeminiProvider().checkModel();
 const db = await createDatabase();
 await cleanup(db);
 const stopCleanup = startCleanupJob(db, () =>

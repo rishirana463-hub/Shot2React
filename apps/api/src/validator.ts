@@ -200,7 +200,7 @@ function checkAttribute({ node, parent }: NodePath<t.JSXAttribute>) {
   if (attributes.has(name)) throw new Error(`Unsupported attribute: ${name}`);
   if (cssAttributes.has(name.replaceAll("-", "")) && !safeCss(value))
     throw new Error(
-      `Use static Tailwind classes or literal CSS values for ${name}.`,
+      `${node.loc?.start.line ?? 1}:${(node.loc?.start.column ?? 0) + 1}: Use static Tailwind classes or literal CSS values for ${name}.`,
     );
   if (name === "src") {
     if (

@@ -2,6 +2,18 @@
 
 Open the [comparison viewer](index.html) locally for the current redesign, **The Dissection**. The [creative brief](brief.md) describes the three concepts. The [two-pass review](critique.md) records the design decisions, checks and limitations. The PNGs and plan below document the earlier design at `f9cbf8a`.
 
+## New Project
+
+Compare the [dark](index.html#new-project-dark) or [light](index.html#new-project-light) theme in the local viewer. Each pair shows the same empty upload state in Chromium with the isolated test server. Its demo banner reflects the test configuration.
+
+| Width | Dark | Light |
+| --- | --- | --- |
+| 390 px | [Before](new-project-before-dark-390.png) · [After](new-project-after-dark-390.png) | [Before](new-project-before-light-390.png) · [After](new-project-after-light-390.png) |
+| 820 px | [Before](new-project-before-dark-820.png) · [After](new-project-after-dark-820.png) | [Before](new-project-before-light-820.png) · [After](new-project-after-light-820.png) |
+| 1440 px | [Before](new-project-before-dark-1440.png) · [After](new-project-after-dark-1440.png) | [Before](new-project-before-light-1440.png) · [After](new-project-after-light-1440.png) |
+
+The Studio preview uses the original 1100 × 800 form & field sample. The Dashboard preview uses the [Pulse analytics fixture](../../eval/screenshots/dashboard-metrics.png). Both actions add the displayed PNG to the uploader.
+
 ## Earlier redesign implementation plan
 
 ## Audit

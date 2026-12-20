@@ -38,11 +38,14 @@
     landing:"Landing", hero:"Demo sequence", workspace:"Workspace", scan:"Generation sequence",
     linked:"Source highlight", night:"Dark workspace", transition:"Palette sequence", diff:"Compare versions",
     region:"Region editor", tokens:"Design tokens", export:"Export", celebration:"First ZIP",
-    library:"Library", live:"Library preview", empty:"Empty library", loading:"Loading", upload:"New project",
+    library:"Library", live:"Library preview", empty:"Empty library", loading:"Loading", upload:"New project (earlier)",
+    "new-project-dark":"New project · Dark", "new-project-light":"New project · Light",
     login:"Sign in", register:"Register", error:"Sign-in error", settings:"Settings", shared:"Public preview",
     "landing-night":"Dark landing", story:"Scroll story", slider:"Source slider", faq:"FAQ"
   }
   for (const [key, name] of Object.entries(screens)) screenName.add(new Option(name, key))
+  const initial = location.hash.slice(1)
+  if (Object.hasOwn(screens, initial)) screenName.value = initial
   const legacy = {landing:"landing",workspace:"workspace",night:"night",transition:"commands",diff:"compare",region:"region",tokens:"tokens",export:"export",library:"library",empty:"empty",login:"login"}
   function choose(){
     const key = screenName.value
@@ -51,8 +54,9 @@
     for (let i=0; i<count; i++) frame.add(new Option((i+1)+" / "+count, i))
     get("frames").hidden = count === 1
     widthChoice.disabled = ["linked","celebration"].includes(key)
-    compare.options[1].disabled = ["linked","celebration","register","error","shared","loading","live","landing-night","slider","faq"].includes(key)
-    compare.options[2].disabled = !legacy[key]
+    const intake = key.startsWith("new-project-")
+    compare.options[1].disabled = intake || ["linked","celebration","register","error","shared","loading","live","landing-night","slider","faq"].includes(key)
+    compare.options[2].disabled = !intake && !legacy[key]
     if (compare.selectedOptions[0].disabled) compare.value = compare.options[1].disabled ? "" : "one"
     render()
   }
@@ -69,6 +73,12 @@
       a.append(img)
       fig.append(label,a)
       main.append(fig)
+    }
+    if (key.startsWith("new-project-")) {
+      const suffix = key.slice("new-project".length) + "-" + width + ".png"
+      if (compare.value === "old") add("new-project-before" + suffix, "Previous design")
+      add("new-project-after" + suffix, "Final")
+      return
     }
     if (compare.value === "old") add(legacy[key]+"-after-"+width+".png","Previous design")
     if (compare.value === "one") add("proof1/"+file,"First pass")

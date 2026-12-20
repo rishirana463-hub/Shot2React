@@ -32,7 +32,6 @@ import type { Project } from "@shot2react/shared";
 import { validateImage, registration, credentials } from "@shot2react/shared";
 import {
   Shell,
-  StudioSample,
   PageHeading,
   Modal,
   Empty,
@@ -41,7 +40,7 @@ import {
   Mark,
 } from "./components";
 import { useApp } from "./context";
-import { api, json, date, sampleImage, copy } from "./lib";
+import { api, json, date, copy } from "./lib";
 import { PreviewPane } from "./PreviewPane";
 
 import { Demo } from "./Home";
@@ -532,6 +531,24 @@ export function Library() {
   );
 }
 const maxScreenshots = 4;
+const samples = [
+  {
+    name: "form & field",
+    label: "Studio",
+    description: "Creative studio · Landing page",
+    file: "form-and-field.png",
+    width: 1100,
+    height: 800,
+  },
+  {
+    name: "Pulse analytics",
+    label: "Dashboard",
+    description: "Revenue · Analytics dashboard",
+    file: "dashboard-metrics.png",
+    width: 1280,
+    height: 800,
+  },
+];
 
 function ScreenshotPreview({
   file,
@@ -560,6 +577,7 @@ export function NewProject() {
     [typescript, setTypescript] = useState(false),
     [responsive, setResponsive] = useState(true),
     [instruction, setInstruction] = useState("");
+  const [sample, setSample] = useState(samples[0]);
   const input = useRef<HTMLInputElement>(null);
   const busy = operation !== null;
   const file = files[0];
@@ -604,8 +622,15 @@ export function NewProject() {
   async function addSample() {
     setOperation("sample");
     try {
-      const sample = await sampleImage();
-      select([sample]);
+      const response = await fetch("/samples/" + sample.file);
+      if (
+        !response.ok ||
+        !response.headers.get("content-type")?.startsWith("image/png")
+      )
+        throw new Error("Could not load the sample. Try again.");
+      select([
+        new File([await response.blob()], sample.file, { type: "image/png" }),
+      ]);
       notify("Sample screenshot added.");
     } catch (e) {
       setError((e as Error).message);
@@ -650,12 +675,12 @@ export function NewProject() {
         description="Add up to four related pages or states. The first screenshot is the primary view."
       />
       <div className="upload-layout">
-        <section className="upload-card">
+        <section className="intake-card upload-card">
           <div className="card-heading">
-            <span>
+            <h2>
               <span className="number-chip">1</span> Screenshots ({files.length}
               /{maxScreenshots})
-            </span>
+            </h2>
             <span className="subtle">PNG, JPG, or WebP</span>
           </div>
           <input
@@ -743,29 +768,29 @@ export function NewProject() {
             </p>
           </div>
         </section>
-        <aside className="options-card">
+        <section className="intake-card options-card">
           <div className="card-heading">
-            <span>
+            <h2>
               <span className="number-chip">2</span> Output
-            </span>
+            </h2>
           </div>
-          <label>
-            Output format
+          <fieldset>
+            <legend>Output format</legend>
             <div className="segmented">
-              <button
-                className={!typescript ? "selected" : ""}
-                onClick={() => setTypescript(false)}
-              >
-                React · JSX
-              </button>
-              <button
-                className={typescript ? "selected" : ""}
-                onClick={() => setTypescript(true)}
-              >
-                React · TSX
-              </button>
+              {["JSX", "TSX"].map((format) => (
+                <label key={format}>
+                  <input
+                    type="radio"
+                    className="sr-only"
+                    name="format"
+                    checked={typescript === (format === "TSX")}
+                    onChange={() => setTypescript(format === "TSX")}
+                  />
+                  React · {format}
+                </label>
+              ))}
             </div>
-          </label>
+          </fieldset>
           <div className="toggle-row">
             <div>
               <strong>Make it responsive</strong>
@@ -781,8 +806,10 @@ export function NewProject() {
               <span />
             </button>
           </div>
-          <label>
-            Instructions <span className="optional">Optional</span>
+          <label className="instructions">
+            <span>
+              Instructions <span className="optional">Optional</span>
+            </span>
             <textarea
               value={instruction}
               onChange={(e) => setInstruction(e.target.value)}
@@ -791,51 +818,82 @@ export function NewProject() {
               rows={4}
             />
           </label>
-          <button
-            onClick={create}
-            disabled={!file || busy}
-            className="button primary full"
-          >
-            {operation === "create"
-              ? "Creating your project…"
-              : "Create project"}
-            <ArrowRight size={16} />
-          </button>
-          <p className="micro centered-text">
-            You can generate and refine in the workspace.
-          </p>
-        </aside>
+          <div className="create-action">
+            <button
+              onClick={create}
+              disabled={!file || busy}
+              className="button primary full"
+            >
+              {operation === "create"
+                ? "Creating your project…"
+                : "Create project"}
+              <ArrowRight size={17} />
+            </button>
+            <p>You can generate and refine in the workspace.</p>
+          </div>
+        </section>
+        <section className="intake-card sample-pick">
+          <div className="sample-copy">
+            <span className="eyebrow">Just exploring?</span>
+            <h2>Borrow a little inspiration.</h2>
+            <p>Choose a sample to try the workflow.</p>
+            <fieldset disabled={busy || full}>
+              <legend className="sr-only">Sample screenshot</legend>
+              <div className="sample-choices">
+                {samples.map((item) => (
+                  <label key={item.file}>
+                    <input
+                      type="radio"
+                      className="sr-only"
+                      name="sample"
+                      checked={item === sample}
+                      onChange={() => setSample(item)}
+                    />
+                    <img
+                      src={"/samples/" + item.file}
+                      alt=""
+                      width="40"
+                      height="30"
+                    />
+                    {item.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <button
+              className="button sample-action"
+              disabled={busy || full}
+              onClick={addSample}
+            >
+              {operation === "sample"
+                ? "Preparing sample…"
+                : "Use sample screenshot"}
+              <ArrowRight size={17} />
+            </button>
+          </div>
+          <figure>
+            <button
+              className="sample-thumbnail"
+              aria-label={
+                "Use " + sample.name.replace("&", "and") + " sample screenshot"
+              }
+              disabled={busy || full}
+              onClick={addSample}
+            >
+              <img
+                src={"/samples/" + sample.file}
+                width={sample.width}
+                height={sample.height}
+                alt=""
+              />
+            </button>
+            <figcaption aria-live="polite">
+              <strong>{sample.name}</strong>
+              <span>{sample.description}</span>
+            </figcaption>
+          </figure>
+        </section>
       </div>
-      <section className="sample-pick">
-        <div>
-          <span className="eyebrow">JUST EXPLORING?</span>
-          <h2>Borrow a little inspiration.</h2>
-          <p>Try this sample to get a feel for the flow.</p>
-          <button
-            className="text-button"
-            disabled={busy || full}
-            onClick={addSample}
-          >
-            {operation === "sample"
-              ? "Preparing sample…"
-              : "Use sample screenshot"}{" "}
-            <ArrowRight size={15} />
-          </button>
-        </div>
-        <button
-          className="sample-thumbnail"
-          aria-label="Use form and field sample screenshot"
-          disabled={busy || full}
-          onClick={addSample}
-        >
-          <StudioSample compact />
-        </button>
-        <span className="sample-pick-label">
-          form & field
-          <br />
-          <small>Creative studio · Landing page</small>
-        </span>
-      </section>
     </Shell>
   );
 }

@@ -121,8 +121,7 @@ body,
 .auth-card,
 .project-card,
 .search-box,
-.settings-card,
-.upload-card {
+.settings-card {
   background: var(--panel);
   border-color: var(--line);
   border-radius: 16px;
@@ -404,7 +403,7 @@ body,
 .chat-scroll .reference-size {
   font-size: 11px;
 }
-[data-theme="dark"] :is(.pill, .upload-privacy) {
+[data-theme="dark"] .pill {
   background: var(--wash);
   color: var(--ink);
 }
@@ -601,7 +600,6 @@ body,
 .preview-tabs button:hover,
 .icon-button:hover,
 .empty-icon,
-.upload-illustration,
 .preview-footer .icon-button.rated {
   background: var(--wash);
   color: var(--green);
@@ -756,10 +754,6 @@ body,
 }
 [data-theme="dark"]
   :is(
-    .options-card,
-    .dropzone,
-    .segmented button.selected,
-    .sample-pick,
     .shared-header,
     .shared-page,
     .comparison-controls select,
@@ -768,16 +762,12 @@ body,
     .art-code,
     .art-spark,
     .spark-orbit,
-    .file-meta,
     .shared-preview,
     .screenshot-target,
-    .segmented,
     .settings-card,
-    .options-card textarea,
     .modal input,
     .modal textarea,
     .settings-card input,
-    .options-card input,
     .auth-card input,
     .diff-heading select
   ) {
@@ -787,9 +777,7 @@ body,
 }
 [data-theme="dark"]
   :is(
-    .dropzone strong,
     .auth-card label,
-    .options-card label,
     .modal label,
     .settings-card label,
     .auth-switch a,
@@ -806,12 +794,6 @@ body,
     .project-info h3
   ) {
   color: var(--ink);
-}
-[data-theme="dark"] :is(.studio-sample, .sample-thumbnail) {
-  --muted: #405348;
-  --ink: #25352c;
-  --green: #255d49;
-  color: #25352c;
 }
 [data-theme="dark"] .preview-error {
   background: #442523;
@@ -912,7 +894,7 @@ body,
 .palette input {
   width: 100%;
 }
-:where(.auth-card, .options-card, .modal, .settings-card)
+:where(.auth-card, .modal, .settings-card)
   :is(input, textarea):focus-visible {
   outline: 2px solid var(--green);
   outline-offset: 2px;

@@ -10,14 +10,12 @@ import {
   Settings,
   LogOut,
   Code2,
-  Leaf,
   ArrowRight,
   X,
 } from "lucide-react";
 import { useApp } from "./context";
 import { api, json } from "./lib";
 import { UsageMeter } from "./UsageMeter";
-import "./project-intake.css";
 import { animate } from "framer-motion/dom/mini";
 function enter(node: HTMLElement | null) {
   if (
@@ -326,52 +324,6 @@ export function Shell({
       <main ref={page} className={wide ? "page page-wide" : "page"}>
         {children}
       </main>
-    </div>
-  );
-}
-export function StudioSample({ compact = false }: { compact?: boolean }) {
-  return (
-    <div className={"studio-sample " + (compact ? "compact" : "")}>
-      <div className="sample-nav">
-        <strong>
-          <Leaf size={14} /> form & field
-        </strong>
-        <span>
-          Our work　 The studio　 <b>Let's talk ↗</b>
-        </span>
-      </div>
-      <div className="sample-content">
-        <div className="sample-eyebrow">
-          INDEPENDENT DESIGN STUDIO · EST. 2024
-        </div>
-        <h3>
-          Good things
-          <br />
-          grow from <em>great design.</em>
-        </h3>
-        <p>
-          We turn thoughtful ideas into brands and digital
-          <br />
-          experiences that feel a little more human.
-        </p>
-        <span className="sample-cta">
-          Explore our work <ArrowRight size={11} />
-        </span>
-        <div className="sample-tiles">
-          <div>
-            <small>BRAND STRATEGY · IDENTITY</small>
-            <b>
-              bloom<sup>®</sup>
-            </b>
-            <ArrowUpRight size={15} />
-          </div>
-          <div>
-            <small>DIGITAL EXPERIENCE</small>
-            <b>slow living.</b>
-            <ArrowUpRight size={15} />
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

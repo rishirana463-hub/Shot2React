@@ -149,11 +149,11 @@ it("sends a bounded keyboard-selected region of the active reference and keeps t
   change("Left (%)", "10");
   change("Top (%)", "20");
   change("Height (%)", "50");
+  change("Region prompt", "Dark mode");
   click("Use region");
   expect(screen.getByLabelText("Output format").hasAttribute("disabled")).toBe(
     true,
   );
-  click("Dark mode");
   click("Refine");
   await screen.findByText("Retry later");
   expect(writes[0].body).toMatchObject({
@@ -177,6 +177,9 @@ it("regenerates with explicit token changes only", async () => {
   ).toBe(true);
   change("Color 1", "#abcd");
   change("Font 1", "Georgia");
+  expect(screen.getByLabelText("Token preview").style.fontFamily).toContain(
+    "Georgia",
+  );
   click("Regenerate");
   await screen.findByText("Retry later");
   expect(writes[0].body).toMatchObject({
@@ -225,4 +228,56 @@ it("labels only the selected version and compares both sources and isolated prev
   fireEvent.click(dialog.getByRole("button", { name: "Preview" }));
   expect(await dialog.findByText("Component 1")).toBeTruthy();
   expect(dialog.getByText("Component 3")).toBeTruthy();
+});
+
+it("only loads isolated version thumbnails on request and respects blocked previews", async () => {
+  await openWorkspace("gemini", 2);
+  click("Show live thumbnails");
+  await waitFor(() =>
+    expect(screen.getAllByText("Component 3")).toHaveLength(2),
+  );
+  expect(screen.queryByText("Component 2")).toBeNull();
+  click("Hide live thumbnails");
+  expect(screen.getAllByText("Component 3")).toHaveLength(1);
+});
+
+it("tracks actual stage frames, preserves streamed code and reports interruption", async () => {
+  await openWorkspace();
+  const previous = globalThis.fetch;
+  let writer!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      writer = controller;
+    },
+  });
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url.endsWith("/generations")
+      ? Promise.resolve(new Response(stream))
+      : previous(url, init),
+  );
+  click("Refine");
+  const send = (event: string, data: object) =>
+    writer.enqueue(
+      new TextEncoder().encode(
+        "event: " + event + "\ndata: " + JSON.stringify(data) + "\n\n",
+      ),
+    );
+  for (const [text, step] of [
+    ["Analyzing layout and typography", "Analyze"],
+    ["Planning components", "Plan"],
+    ["Generating React files", "Generate"],
+    ["Checking code", "Verify"],
+  ]) {
+    await act(async () => send("stage", { text }));
+    expect(screen.getByText(step).getAttribute("aria-current")).toBe("step");
+  }
+  await act(async () =>
+    send("delta", { text: "export default function Card()" }),
+  );
+  expect(screen.getByLabelText("Component source code").textContent).toContain(
+    "function Card()",
+  );
+  await act(async () => writer.close());
+  await screen.findByText(/stream ended early/);
+  expect(screen.queryByLabelText("Generation progress")).toBeNull();
 });

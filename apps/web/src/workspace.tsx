@@ -1,5 +1,6 @@
 import {
   useState,
+  memo,
   useEffect,
   useRef,
   useCallback,
@@ -24,7 +25,8 @@ import {
   Share2,
   Download,
   Copy,
-  Check,
+  Columns2,
+  GalleryHorizontal,
   ChevronDown,
   Clock,
   RotateCcw,
@@ -42,6 +44,7 @@ import {
 } from "lucide-react";
 import type {
   Project,
+  Version,
   Region,
   DesignTokens,
   GenerationOptions,
@@ -52,6 +55,135 @@ import { useApp } from "./context";
 import { api, json, copy, date } from "./lib";
 import { PreviewPane } from "./PreviewPane";
 const ExportDialog = lazy(() => import("./ExportDialog"));
+function LiveThumbnail({ version }: { version: Version }) {
+  const target = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(!("IntersectionObserver" in window));
+  useEffect(() => {
+    const node = target.current;
+    if (!node || !("IntersectionObserver" in window)) return;
+    node.inert = true;
+    const observer = new IntersectionObserver(([entry]) =>
+      setVisible(entry.isIntersecting),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const code =
+    version.previewCode === undefined ? version.code : version.previewCode;
+  return (
+    <span className="mini-frame" ref={target} aria-hidden="true">
+      {visible && code && (
+        <PreviewPane code={code} typescript={version.options.typescript} />
+      )}
+    </span>
+  );
+}
+function Divider({
+  label,
+  width,
+  min,
+  max,
+  resize,
+}: {
+  label: string;
+  width: number;
+  min: number;
+  max: number;
+  resize: (width: number) => void;
+}) {
+  const origin = useRef(0);
+  const update = (value: number) =>
+    resize(Math.max(min, Math.min(max, Math.round(value))));
+  return (
+    <div
+      role="separator"
+      className="panel-resizer"
+      tabIndex={0}
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={width}
+      onKeyDown={(e) => {
+        const next = (
+          {
+            ArrowLeft: width - 20,
+            ArrowRight: width + 20,
+            Home: min,
+            End: max,
+          } as Record<string, number>
+        )[e.key];
+        if (next !== undefined) {
+          e.preventDefault();
+          update(next);
+        }
+      }}
+      onPointerDown={(e) => {
+        origin.current = e.clientX - width;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId))
+          update(e.clientX - origin.current);
+      }}
+    >
+      <span />
+    </div>
+  );
+}
+const Source = memo(function Source({ text }: { text: string }) {
+  // Render plain text nodes even for untrusted JSX. Cap highlighting for large files.
+  if (text.length > 80000) return <>{text}</>;
+  return (
+    <>
+      {text
+        .split(
+          /("[^"\n]*"|'[^'\n]*'|\b(?:import|export|from|default|function|const|let|return|if|else|type|interface)\b|<\/?[A-Za-z][\w.]*)/g,
+        )
+        .map((part, i) =>
+          i % 2 === 0 ? (
+            part
+          ) : (
+            <span
+              key={i}
+              className={
+                part.startsWith("<")
+                  ? "syntax-blue"
+                  : /^['"]/.test(part)
+                    ? "syntax-green"
+                    : "syntax-purple"
+              }
+            >
+              {part}
+            </span>
+          ),
+        )}
+    </>
+  );
+});
+function Progress({ stage }: { stage: string }) {
+  const current = /checking code|compar|verif|review|adjust/i.test(stage)
+    ? 3
+    : /generat.*files|repair|writ/i.test(stage)
+      ? 2
+      : /plan/i.test(stage)
+        ? 1
+        : 0;
+  return (
+    <ol className="pipeline" aria-label="Generation progress">
+      {["Analyze", "Plan", "Generate", "Verify"].map((name, i) => (
+        <li
+          key={name}
+          aria-current={i === current ? "step" : undefined}
+          data-done={i < current}
+        >
+          {i < current ? "✓ " : ""}
+          {name}
+        </li>
+      ))}
+    </ol>
+  );
+}
 export function Workspace() {
   const { projectId } = useParams();
   return <ProjectWorkspace key={projectId} />;
@@ -69,7 +201,10 @@ function ProjectWorkspace() {
   });
   const project = query.data;
   const [selected, setSelected] = useState<number | null>(null),
-    [tab, setTab] = useState("preview"),
+    [view, setView] = useState("split"),
+    [liveThumbnails, setLiveThumbnails] = useState(false),
+    [screen, setScreen] = useState(window.innerWidth),
+    [codeWidth, setCodeWidth] = useState(390),
     [region, setRegion] = useState<Region>(),
     [instruction, setInstruction] = useState<string>(
       (location.state as any)?.instruction || "",
@@ -90,7 +225,7 @@ function ProjectWorkspace() {
       message: string;
     } | null>(null),
     [viewport, setViewport] = useState(() =>
-      window.innerWidth <= 600 ? 375 : 1280,
+      window.innerWidth < 1680 ? 375 : 768,
     ),
     [dark, setDark] = useState(false),
     [leftWidth, setLeftWidth] = useState(340),
@@ -103,6 +238,18 @@ function ProjectWorkspace() {
     [rating, setRating] = useState(1),
     [comment, setComment] = useState(""),
     [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const resize = () => setScreen(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const desktop = screen >= 1120;
+  const tab =
+    view === "split" && !desktop ? (streaming ? "code" : "preview") : view;
+  const maxLeft = Math.min(520, Math.max(280, screen - (desktop ? 760 : 470)));
+  const chatSize = Math.min(maxLeft, leftWidth);
+  const maxCode = Math.max(280, screen - chatSize - 480);
+  const codeSize = Math.min(maxCode, codeWidth);
   const abort = useRef<AbortController | null>(null),
     pending = useRef<{ body: string; key: string } | null>(null),
     promptRef = useRef<HTMLTextAreaElement>(null),
@@ -160,7 +307,7 @@ function ProjectWorkspace() {
     setStage("Starting generation…");
     setSourcePath("");
     setStreaming(true);
-    setTab("code");
+    setView((v) => (v === "split" ? v : "code"));
     const controller = new AbortController();
     abort.current = controller;
     let done = false;
@@ -171,7 +318,7 @@ function ProjectWorkspace() {
       if (override === undefined) setInstruction("");
       setRegion(undefined);
       setPreviewFailure(null);
-      setTab("preview");
+      setView((v) => (v === "split" ? v : "preview"));
     };
     try {
       const body = JSON.stringify({
@@ -217,7 +364,10 @@ function ProjectWorkspace() {
             void client.invalidateQueries({ queryKey: ["me"] });
           if (event.event === "reset") setStream("");
           if (event.event === "stage") setStage(event.data.text);
-          if (event.event === "delta") setStream((s) => s + event.data.text);
+          if (event.event === "delta") {
+            if (config?.provider === "fake") setStage("Generating React files");
+            setStream((s) => s + event.data.text);
+          }
           if (event.event === "error") throw new Error(event.data.message);
           if (event.event === "done") accept(event.data.versionNo);
         }
@@ -297,6 +447,51 @@ function ProjectWorkspace() {
         </Empty>
       </Shell>
     );
+  const sourcePanel = (
+    <div className="code-panel">
+      <div className="code-file">
+        <Code2 size={14} />
+        {sources && !streaming ? (
+          <select
+            aria-label="Source file"
+            value={activePath}
+            onChange={(e) => setSourcePath(e.target.value)}
+          >
+            {Object.keys(sources).map((file) => (
+              <option key={file}>{file}</option>
+            ))}
+          </select>
+        ) : options.typescript ? (
+          "App.tsx"
+        ) : (
+          "App.jsx"
+        )}
+        <span>
+          {streaming
+            ? stage
+            : version
+              ? "Read-only source"
+              : "Your code will appear here"}
+        </span>
+      </div>
+      <pre
+        className="source-code"
+        ref={streamRef}
+        tabIndex={0}
+        role="region"
+        aria-label="Component source code"
+      >
+        {streaming ? (
+          stream || stage
+        ) : source ? (
+          <Source text={source} />
+        ) : (
+          "// Choose Generate to create your first component."
+        )}
+        {streaming && <span className="code-cursor">▍</span>}
+      </pre>
+    </div>
+  );
   return (
     <Shell title={project.title} wide>
       <div className="workspace-heading">
@@ -322,9 +517,6 @@ function ProjectWorkspace() {
               <span className="green-dot" />{" "}
               {streaming ? "Creating your next version…" : "All changes saved"}{" "}
               <span className="separator">/</span> React + Tailwind
-              {config?.provider === "fake" && (
-                <strong className="workspace-mode">Sample mode</strong>
-              )}
             </span>
           </div>
         </div>
@@ -349,111 +541,164 @@ function ProjectWorkspace() {
       <div
         className="workspace-layout"
         style={{
-          gridTemplateColumns: `minmax(280px, ${leftWidth}px) 8px minmax(0,1fr)`,
+          gridTemplateColumns: `${chatSize}px 8px ${tab === "split" ? codeSize + "px 8px" : ""} minmax(0,1fr)`,
         }}
       >
         <section className="workspace-left">
-          <References
-            project={project}
-            version={version}
-            live={config?.provider === "gemini"}
-            disabled={streaming || busy || atLimit}
-            region={region}
-            onRegion={setRegion}
-            onTokens={(tokens) =>
-              void start("Apply the edited design tokens.", options, tokens)
-            }
-          />
-          <div className="version-section">
-            <div className="panel-label">
-              <Clock size={14} /> YOUR ITERATIONS{" "}
-              <span>{versions.length} saved</span>
-            </div>
-            {!versions.length ? (
-              <div className="versions-empty">
-                <span className="empty-timeline-dot" />
-                <p>
-                  A starting point, waiting to happen.
-                  <br />
-                  <span>Your versions will appear here.</span>
-                </p>
-              </div>
-            ) : (
-              <div className="version-list">
-                {versions.map((v, i) => (
+          <div className="chat-scroll">
+            <References
+              project={project}
+              version={version}
+              live={config?.provider === "gemini"}
+              disabled={streaming || busy || atLimit}
+              region={region}
+              onRegion={setRegion}
+              prompt={instruction}
+              onPrompt={setInstruction}
+              onTokens={(tokens) =>
+                void start("Apply the edited design tokens.", options, tokens)
+              }
+            />
+            <div className="version-section">
+              <div className="panel-label">
+                <Clock size={14} /> Version history{" "}
+                <span>{versions.length} saved</span>
+                {!!versions.length && (
                   <button
-                    key={v.id}
-                    aria-pressed={version?.id === v.id}
-                    title={v.instruction || "Initial generation"}
-                    className={
-                      "version-item " + (version?.id === v.id ? "selected" : "")
+                    type="button"
+                    className="icon-button"
+                    aria-pressed={liveThumbnails}
+                    aria-label={
+                      liveThumbnails
+                        ? "Hide live thumbnails"
+                        : "Show live thumbnails"
                     }
-                    disabled={streaming}
+                    title="Live thumbnails in isolated previews"
+                    onClick={() => setLiveThumbnails((value) => !value)}
+                  >
+                    <GalleryHorizontal size={16} />
+                  </button>
+                )}
+              </div>
+              {!versions.length ? (
+                <div className="versions-empty">
+                  <span className="empty-timeline-dot" />
+                  <p>
+                    No versions yet.
+                    <br />
+                    <span>Your versions will appear here.</span>
+                  </p>
+                </div>
+              ) : (
+                <div className="version-list">
+                  {versions.map((v, i) => (
+                    <button
+                      key={v.id}
+                      aria-pressed={version?.id === v.id}
+                      title={v.instruction || "Initial generation"}
+                      className={
+                        "version-item " +
+                        (version?.id === v.id ? "selected" : "")
+                      }
+                      disabled={streaming}
+                      onClick={() => {
+                        setRegion(undefined);
+                        setSelected(v.version_no);
+                        setOptions(v.options);
+                        setPreviewFailure(null);
+                      }}
+                    >
+                      <span
+                        className="revision-thumb"
+                        aria-hidden="true"
+                        title={
+                          liveThumbnails
+                            ? "Live version preview"
+                            : "Reference and version palette"
+                        }
+                      >
+                        <img
+                          alt=""
+                          loading="lazy"
+                          src={
+                            project.imageUrls?.[0] ??
+                            "/api/projects/" + project.id + "/image"
+                          }
+                        />
+                        {liveThumbnails &&
+                          !streaming &&
+                          v.previewCode !== null && (
+                            <LiveThumbnail version={v} />
+                          )}
+                        <b>
+                          {(
+                            v.analysis?.colors ??
+                            v.code.match(/#[a-f0-9]{6}\b/gi) ??
+                            []
+                          )
+                            .slice(0, 5)
+                            .map((c, j) => (
+                              <i key={j} style={{ backgroundColor: c }} />
+                            ))}
+                        </b>
+                      </span>
+                      <span>
+                        <strong>
+                          Version {v.version_no}
+                          {v.name && " · " + v.name}
+                          {i === 0 && <small>Latest</small>}
+                        </strong>
+                        <span>{v.instruction || "Initial generation"}</span>
+                        <small>
+                          {date(v.created_at)} ·{" "}
+                          {v.options.typescript ? "TSX" : "JSX"} ·{" "}
+                          {v.options.responsive ? "Responsive" : "Fixed layout"}
+                        </small>
+                      </span>
+                      <ChevronDown size={13} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {version && (
+                <div className="version-tools">
+                  <button
+                    className="text-button"
+                    disabled={versions.length < 2 || streaming}
                     onClick={() => {
-                      setRegion(undefined);
-                      setSelected(v.version_no);
-                      setOptions(v.options);
-                      setPreviewFailure(null);
+                      setCompare(
+                        parent?.version_no ||
+                          versions.find((v) => v.id !== version.id)
+                            ?.version_no ||
+                          0,
+                      );
+                      setDialog("diff");
+                      setCompareTo(version.version_no);
                     }}
                   >
-                    <span className="version-dot">
-                      {version?.id === v.id ? <Check size={10} /> : null}
-                    </span>
-                    <span>
-                      <strong>
-                        Version {v.version_no}
-                        {v.name && " · " + v.name}
-                        {i === 0 && <small>Latest</small>}
-                      </strong>
-                      <span>{v.instruction || "The first spark"}</span>
-                      <small>
-                        {date(v.created_at)} ·{" "}
-                        {v.options.typescript ? "TSX" : "JSX"} ·{" "}
-                        {v.options.responsive ? "Responsive" : "Fixed layout"}
-                      </small>
-                    </span>
-                    <ChevronDown size={13} />
+                    <GitCompare size={13} /> Compare
                   </button>
-                ))}
-              </div>
-            )}
-            {version && (
-              <div className="version-tools">
-                <button
-                  className="text-button"
-                  disabled={versions.length < 2 || streaming}
-                  onClick={() => {
-                    setCompare(
-                      parent?.version_no ||
-                        versions.find((v) => v.id !== version.id)?.version_no ||
-                        0,
-                    );
-                    setDialog("diff");
-                    setCompareTo(version.version_no);
-                  }}
-                >
-                  <GitCompare size={13} /> Compare
-                </button>
-                <button
-                  className="text-button"
-                  disabled={streaming || busy}
-                  onClick={() => restore(version.version_no)}
-                >
-                  <RotateCcw size={13} /> Restore
-                </button>
-                <button
-                  className="text-button"
-                  disabled={streaming || busy}
-                  onClick={() => {
-                    setTitle(version.name ?? "");
-                    setDialog("version");
-                  }}
-                >
-                  <Pencil size={13} />
-                  Name version
-                </button>
-              </div>
-            )}
+                  <button
+                    className="text-button"
+                    disabled={streaming || busy}
+                    onClick={() => restore(version.version_no)}
+                  >
+                    <RotateCcw size={13} /> Restore
+                  </button>
+                  <button
+                    className="text-button"
+                    disabled={streaming || busy}
+                    onClick={() => {
+                      setTitle(version.name ?? "");
+                      setDialog("version");
+                    }}
+                  >
+                    <Pencil size={13} />
+                    Name version
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
           <div className="composer">
             {version && (
@@ -478,9 +723,7 @@ function ProjectWorkspace() {
             )}
             <div className="composer-label">
               <Sparkles size={15} />
-              {version
-                ? "Where should we take it next?"
-                : "Let’s bring it to life."}
+              {version ? "Refine in chat" : "Generation instructions"}
             </div>
             <textarea
               ref={promptRef}
@@ -585,9 +828,9 @@ function ProjectWorkspace() {
             )}
             <div className="composer-bottom">
               <span>
-                {config?.provider === "fake"
-                  ? "Sample mode"
-                  : "Powered by Gemini"}{" "}
+                {config?.provider === "fake" && config.hasApiKey
+                  ? "Preset"
+                  : "Generations"}{" "}
                 <span>·</span> {usage ? usage.limit - usage.used : 10} left
               </span>
               {streaming ? (
@@ -612,61 +855,51 @@ function ProjectWorkspace() {
             <div className="keyboard-hint">
               ⌘ / Ctrl + Enter to {version ? "refine" : "generate"}
             </div>
-            {config?.provider === "fake" && (
-              <p className="workspace-sample-note">
-                Sample mode returns a preset design. Try “make it darker” or
-                “make it lighter”.
-              </p>
-            )}
           </div>
         </section>
-        <div
-          className="panel-resizer"
-          role="separator"
-          tabIndex={0}
-          aria-label="Resize workspace panels"
-          aria-orientation="vertical"
-          aria-valuenow={leftWidth}
-          aria-valuemin={280}
-          aria-valuemax={520}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-              e.preventDefault();
-              setLeftWidth((w) =>
-                Math.max(
-                  280,
-                  Math.min(520, w + (e.key === "ArrowRight" ? 20 : -20)),
-                ),
-              );
-            }
-          }}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }}
-          onPointerMove={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId))
-              setLeftWidth((w) =>
-                Math.max(280, Math.min(520, w + e.movementX)),
-              );
-          }}
-          onPointerUp={(e) =>
-            e.currentTarget.releasePointerCapture(e.pointerId)
-          }
-        >
-          <span />
-        </div>
+        <Divider
+          label="Resize chat"
+          width={chatSize}
+          min={280}
+          max={maxLeft}
+          resize={setLeftWidth}
+        />
+        {tab === "split" && (
+          <>
+            {sourcePanel}
+            <Divider
+              label="Resize code"
+              width={codeSize}
+              min={280}
+              max={maxCode}
+              resize={setCodeWidth}
+            />
+          </>
+        )}
         <section className="workspace-right">
           <div className="preview-toolbar">
             <div className="preview-tabs">
+              {desktop && (
+                <button
+                  aria-pressed={tab === "split"}
+                  className={tab === "split" ? "active" : ""}
+                  onClick={() => setView("split")}
+                >
+                  <Columns2 size={14} />
+                  Split
+                </button>
+              )}
               <button
+                aria-pressed={tab === "preview"}
                 className={tab === "preview" ? "active" : ""}
-                onClick={() => setTab("preview")}
+                onClick={() => setView("preview")}
               >
                 <Monitor size={14} /> Preview
               </button>
               <button
+                aria-pressed={tab === "code"}
                 className={tab === "code" ? "active" : ""}
-                onClick={() => setTab("code")}
+                onClick={() => setView("code")}
               >
                 <Code2 size={14} /> Code
               </button>
@@ -705,7 +938,7 @@ function ProjectWorkspace() {
               >
                 {dark ? <Sun size={16} /> : <Moon size={16} />}
               </button>
-              {tab === "code" && (
+              {tab !== "preview" && (
                 <button
                   className="icon-button"
                   aria-label="Copy code"
@@ -725,15 +958,14 @@ function ProjectWorkspace() {
               )}
             </div>
           </div>
-          {streaming && tab === "preview" ? (
+          {streaming && <Progress stage={stage} />}
+          {streaming && tab !== "code" ? (
             <div className="generation-skeleton">
               <span className="spark-orbit">
                 <Sparkles size={28} />
               </span>
-              <h2>{stage}</h2>
-              <p>
-                Your component is taking shape. Switch to Code to follow along.
-              </p>
+              <h2 role="status">{stage}</h2>
+              <p>Follow the incoming source in Code.</p>
               <div className="skeleton-layout">
                 <div />
                 <div />
@@ -742,46 +974,7 @@ function ProjectWorkspace() {
               </div>
             </div>
           ) : tab === "code" ? (
-            <div className="code-panel">
-              <div className="code-file">
-                <Code2 size={14} />
-                {sources && !streaming ? (
-                  <select
-                    aria-label="Source file"
-                    value={activePath}
-                    onChange={(e) => setSourcePath(e.target.value)}
-                  >
-                    {Object.keys(sources).map((file) => (
-                      <option key={file}>{file}</option>
-                    ))}
-                  </select>
-                ) : options.typescript ? (
-                  "App.tsx"
-                ) : (
-                  "App.jsx"
-                )}
-                <span>
-                  {streaming
-                    ? stage
-                    : version
-                      ? "Read-only source"
-                      : "Your code will appear here"}
-                </span>
-              </div>
-              <pre
-                className="source-code"
-                ref={streamRef}
-                tabIndex={0}
-                role="region"
-                aria-label="Component source code"
-              >
-                {streaming
-                  ? stream || stage
-                  : source ||
-                    "// Your next idea starts with a screenshot.\n// Click Generate to create your first component."}
-                {streaming && <span className="code-cursor">▍</span>}
-              </pre>
-            </div>
+            sourcePanel
           ) : version ? (
             <div className={"preview-canvas " + (dark ? "dark" : "")}>
               <div className="viewport-label">
@@ -822,17 +1015,8 @@ function ProjectWorkspace() {
                 </span>
                 <span className="art-spark">✳</span>
               </div>
-              <span className="eyebrow">A BLANK CANVAS, FOR NOW</span>
-              <h2>
-                Something good
-                <br />
-                is about to take shape.
-              </h2>
-              <p>
-                Your screenshot is ready. Hit Generate
-                <br />
-                and watch the pixels become possibilities.
-              </p>
+              <h2>Ready to generate</h2>
+              <p>Choose Generate to preview your first version.</p>
               <span className="preview-tech">
                 ⚛ React <span>+</span> ≈ Tailwind CSS
               </span>

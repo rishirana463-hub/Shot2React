@@ -27,7 +27,7 @@ export function Demo() {
   const [playing, setPlaying] = useState(
     () => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
   );
-  const [tick, setTick] = useState(0);
+  const [tick, setTick] = useState(playing ? 0 : 135);
   const [explore, setExplore] = useState(false);
   useEffect(() => {
     const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -45,7 +45,7 @@ export function Demo() {
   const phase = tick < 36 ? 0 : tick < 110 ? 1 : 2;
   const stages = ["Screenshot", "React code", "Live preview"];
   return (
-    <div className="demo">
+    <div className="demo" data-scene={phase}>
       <div className="landscape">
         <div className="chrome">
           <i />

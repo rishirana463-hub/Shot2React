@@ -1,6 +1,6 @@
 .export-options {
   display: grid;
-  gap: 14px;
+  gap: 18px;
 }
 .modal .export-options p {
   margin: 0;
@@ -20,16 +20,16 @@
   align-items: center;
   gap: 9px;
   flex: 1;
-  min-height: 44px;
+  min-height: 48px;
   padding: 8px 12px;
   font-size: 14px;
   color: var(--ink);
   cursor: pointer;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 10px;
 }
 .export-options label:has(input:checked) {
-  background-color: #edf4ec;
+  background-color: var(--wash);
   border-color: var(--green);
 }
 .export-options label:has(input:focus-visible) {
@@ -44,7 +44,7 @@
 }
 .export-options .button {
   width: 100%;
-  min-height: 44px;
+  min-height: 48px;
   font-size: 14px;
 }
 .export-options form {

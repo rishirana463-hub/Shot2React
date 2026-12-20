@@ -252,16 +252,6 @@
 .workspace-title > div > span {
   flex-wrap: wrap;
 }
-.workspace-mode {
-  color: var(--green);
-  background: #e3f1da;
-  border-radius: 4px;
-  padding: 4px 6px;
-}
-.composer .workspace-sample-note {
-  font-size: 12px;
-  line-height: 1.5;
-}
 .workspace-title,
 .workspace-title > div {
   min-width: 0;

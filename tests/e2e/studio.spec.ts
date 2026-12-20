@@ -33,7 +33,14 @@ test("a mobile creator uploads two states, names a version, compares and undoes 
   await expect(
     page.getByRole("link", { name: /New project/ }).first(),
   ).toBeAttached();
+  await page.getByLabel("Sort projects").selectOption("name");
+  await page.getByLabel("Use dark theme").click();
+  await page.reload();
+  await expect(page.getByLabel("Use light theme")).toBeVisible();
+  await page.getByLabel("Use light theme").click();
   await page.keyboard.press("Control+k");
+  await page.getByLabel("Search commands").fill("new");
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/app\/new/);
   await page
     .getByLabel("Screenshot file")
@@ -92,6 +99,13 @@ test("a mobile creator uploads two states, names a version, compares and undoes 
   });
   await fits();
   await page.setViewportSize({ width: 1440, height: 940 });
+  await expect(page.getByRole("separator")).toHaveCount(2);
+  const divider = page.getByRole("separator").last();
+  const initial = Number(await divider.getAttribute("aria-valuenow"));
+  await divider.press("ArrowLeft");
+  await expect(divider).toHaveAttribute("aria-valuenow", String(initial - 20));
+  await expect(page.getByLabel("Component source code")).toBeVisible();
+  await expect(page.locator(".preview-device")).toBeVisible();
   await page.getByRole("button", { name: "Dark mode", exact: true }).click();
   await page.getByRole("button", { name: "Refine", exact: true }).click();
   await expect(page.locator(".version-item")).toHaveCount(2, {
@@ -125,4 +139,19 @@ test("a mobile creator uploads two states, names a version, compares and undoes 
   await page.goto("/app");
   await expect(page).toHaveURL(/\/login/);
   expect(failures).toEqual([]);
+});
+
+test("demo supports reduced motion and keyboard control", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByLabel("Play demo")).toBeVisible();
+  await page.getByRole("button", { name: "Live preview" }).press("Enter");
+  await page.getByRole("button", { name: "Explore trails" }).press("Enter");
+  await expect(page.getByText("Pine Ridge")).toBeVisible();
+  await page.getByLabel("Use dark theme").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(results.violations.map((v) => v.id)).toEqual([]);
 });

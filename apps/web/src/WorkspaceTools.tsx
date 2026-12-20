@@ -15,14 +15,17 @@ const percent = (value: number) => Math.round(value * 100);
 function RegionDialog({
   src,
   initial,
+  prompt,
   onClose,
   onApply,
 }: {
   src: string;
   initial?: Region;
+  prompt: string;
   onClose: () => void;
-  onApply: (bounds: Bounds) => void;
+  onApply: (bounds: Bounds, prompt: string) => void;
 }) {
+  const [draft, setDraft] = useState(prompt);
   const [box, setBox] = useState<Bounds>(
     initial
       ? {
@@ -64,15 +67,22 @@ function RegionDialog({
   return (
     <Modal title="Select region" onClose={onClose}>
       <p>
-        Drag over the screenshot or enter percentages. The next prompt will
-        target this area.
+        Draw a box, drag its corners or enter percentages. Choose Use region to
+        continue in chat.
       </p>
       <div
         className="region-surface"
         onPointerDown={(e) => {
           if (e.button !== 0 || anchor.current) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          anchor.current = { ...point(e), id: e.pointerId };
+          const handle = (e.target as HTMLElement).dataset.handle;
+          anchor.current = handle
+            ? {
+                x: handle.includes("w") ? x + width : x,
+                y: handle.includes("n") ? y + height : y,
+                id: e.pointerId,
+              }
+            : { ...point(e), id: e.pointerId };
         }}
         onPointerMove={move}
         onPointerUp={(e) => {
@@ -96,21 +106,37 @@ function RegionDialog({
               width: width + "%",
               height: height + "%",
             }}
-          />
+          >
+            {["nw", "ne", "se", "sw"].map((dir) => (
+              <i key={dir} data-handle={dir} aria-hidden="true" />
+            ))}
+          </span>
         )}
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           if (valid)
-            onApply({
-              x: x / 100,
-              y: y / 100,
-              width: width / 100,
-              height: height / 100,
-            });
+            onApply(
+              {
+                x: x / 100,
+                y: y / 100,
+                width: width / 100,
+                height: height / 100,
+              },
+              draft,
+            );
         }}
       >
+        <label className="region-prompt">
+          Region prompt
+          <input
+            placeholder="Describe the change in this area…"
+            maxLength={1000}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+        </label>
         <div className="region-values">
           {(["x", "y", "width", "height"] as const).map((key, i) => (
             <label key={key}>
@@ -182,6 +208,38 @@ function TokenDialog({
             });
         }}
       >
+        <div
+          className="token-sample"
+          aria-label="Token preview"
+          role="group"
+          style={{ fontFamily: tokens.fonts[0] }}
+        >
+          Aa · Heading
+          <div>
+            {tokens.colors.map((color, i) => (
+              <i
+                key={i}
+                style={{
+                  backgroundColor: hex.test(color) ? color : "transparent",
+                }}
+              />
+            ))}
+          </div>
+        </div>
+        <datalist id="fonts">
+          {[
+            "DM Sans",
+            "Arial",
+            "Georgia",
+            "Verdana",
+            "Courier New",
+            "system-ui",
+            "serif",
+            "monospace",
+          ].map((font) => (
+            <option key={font}>{font}</option>
+          ))}
+        </datalist>
         <div className="token-fields">
           {(["colors", "fonts"] as const).map((key) =>
             tokens[key].map((value, i) => {
@@ -198,6 +256,8 @@ function TokenDialog({
                     {label}
                     <input
                       name={label}
+                      list={color ? undefined : "fonts"}
+                      style={color ? undefined : { fontFamily: value }}
                       value={value}
                       spellCheck={false}
                       required
@@ -243,6 +303,8 @@ export function References({
   disabled,
   region,
   onRegion,
+  prompt = "",
+  onPrompt,
   onTokens,
 }: {
   project: Project;
@@ -250,6 +312,8 @@ export function References({
   live: boolean;
   disabled: boolean;
   region?: Region;
+  prompt?: string;
+  onPrompt?: (value: string) => void;
   onRegion: (region?: Region) => void;
   onTokens: (tokens: DesignTokens) => void;
 }) {
@@ -268,7 +332,7 @@ export function References({
   return (
     <div className="reference-section">
       <div className="panel-label">
-        <ImagePlus size={14} /> THE STARTING POINT
+        <ImagePlus size={14} /> Reference
         {images.length > 1 ? (
           <select
             aria-label="Reference screenshot"
@@ -357,8 +421,10 @@ export function References({
             <RegionDialog
               src={src}
               initial={region}
+              prompt={prompt}
               onClose={() => setEditor(null)}
-              onApply={(bounds) => {
+              onApply={(bounds, draft) => {
+                onPrompt?.(draft);
                 onRegion({ ...bounds, index });
                 setEditor(null);
               }}
@@ -495,6 +561,10 @@ export function Comparison({ left, right }: { left: Version; right: Version }) {
           </div>
         ) : (
           <div className="diff-code paired-code">
+            <div className="diff-labels">
+              <strong>Version {left.version_no}</strong>
+              <strong>Version {right.version_no}</strong>
+            </div>
             {source(left) === source(right) ? (
               <p>No changes in this source.</p>
             ) : (

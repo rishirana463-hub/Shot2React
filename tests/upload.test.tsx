@@ -115,3 +115,22 @@ it.each(["ctrlKey", "metaKey"])("opens new project with %s + K", (modifier) => {
   fireEvent.click(screen.getByRole("button", { name: "New project" }));
   expect(picker()).toBeTruthy();
 });
+
+it("shows a sample download error next to the sample and clears it on retry", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("", { status: 503 }))
+    .mockResolvedValueOnce(
+      new Response("png", { headers: { "Content-Type": "image/png" } }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+  mount();
+  const button = screen.getByRole("button", { name: "Use sample screenshot" });
+  fireEvent.click(button);
+  const error = await screen.findByRole("alert");
+  expect(error.closest("section")).toBe(button.closest("section"));
+  expect(error.textContent).toContain("Try again");
+  fireEvent.click(button);
+  await screen.findByLabelText("Remove form-and-field.png");
+  expect(screen.queryByRole("alert")).toBeNull();
+});

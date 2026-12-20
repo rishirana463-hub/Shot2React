@@ -578,6 +578,7 @@ export function NewProject() {
     [responsive, setResponsive] = useState(true),
     [instruction, setInstruction] = useState("");
   const [sample, setSample] = useState(samples[0]);
+  const [sampleError, setSampleError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const busy = operation !== null;
   const file = files[0];
@@ -621,19 +622,20 @@ export function NewProject() {
   }, [select]);
   async function addSample() {
     setOperation("sample");
+    setSampleError("");
     try {
       const response = await fetch("/samples/" + sample.file);
       if (
         !response.ok ||
         !response.headers.get("content-type")?.startsWith("image/png")
       )
-        throw new Error("Could not load the sample. Try again.");
+        throw new Error("Invalid sample response");
       select([
         new File([await response.blob()], sample.file, { type: "image/png" }),
       ]);
       notify("Sample screenshot added.");
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setSampleError("Could not load the sample. Try again.");
     } finally {
       setOperation(null);
     }
@@ -847,7 +849,10 @@ export function NewProject() {
                       className="sr-only"
                       name="sample"
                       checked={item === sample}
-                      onChange={() => setSample(item)}
+                      onChange={() => {
+                        setSampleError("");
+                        setSample(item);
+                      }}
                     />
                     <img
                       src={"/samples/" + item.file}
@@ -870,6 +875,7 @@ export function NewProject() {
                 : "Use sample screenshot"}
               <ArrowRight size={17} />
             </button>
+            <ErrorMessage error={sampleError} />
           </div>
           <figure>
             <button

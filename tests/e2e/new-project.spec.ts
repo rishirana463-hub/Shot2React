@@ -47,6 +47,16 @@ test("New Project cards and samples fit both themes", async ({ page }) => {
       if (width >= 820) {
         expect(layout[0].top).toBe(layout[1].top);
         expect(layout[0].bottom).toBe(layout[1].bottom);
+        const headers = await page
+          .locator(".card-heading")
+          .evaluateAll((nodes) =>
+            nodes.map((node) => {
+              const { y, height } = node.getBoundingClientRect();
+              return { y, height };
+            }),
+          );
+        expect(headers).toHaveLength(2);
+        expect(headers[0]).toEqual(headers[1]);
       }
       expect(layout[2].top - layout[1].bottom).toBeCloseTo(24);
       expect(
@@ -76,6 +86,11 @@ test("New Project cards and samples fit both themes", async ({ page }) => {
     exact: true,
   });
   await expect(create).toBeDisabled();
+  const accent = await page
+    .locator(".number-chip")
+    .first()
+    .evaluate((node) => getComputedStyle(node).backgroundColor);
+  await expect(create).not.toHaveCSS("background-color", accent);
   const jsx = page.getByRole("radio", { name: "React · JSX" });
   await expect(jsx).toBeChecked();
   await jsx.focus();
@@ -90,6 +105,9 @@ test("New Project cards and samples fit both themes", async ({ page }) => {
     .click();
   await expect(page.getByLabel("Remove form-and-field.png")).toBeVisible();
   await expect(create).toBeEnabled();
+  await expect(create).toHaveCSS("background-color", accent);
+  await create.hover();
+  await expect(create).not.toHaveCSS("background-color", accent);
   const image = page.getByAltText("Your uploaded screenshot");
   await expect
     .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))

@@ -1,4 +1,8 @@
-# Shot2React redesign implementation plan
+# Shot2React UI
+
+Open the [comparison viewer](index.html) locally for the current redesign, **The Dissection**. The [creative brief](brief.md) describes the three concepts. The [two-pass review](critique.md) records the design decisions, checks and limitations. The PNGs and plan below document the earlier design at `f9cbf8a`.
+
+## Earlier redesign implementation plan
 
 ## Audit
 Playwright at 390, 820 and 1440 CSS pixels, signed out and with an isolated local account.

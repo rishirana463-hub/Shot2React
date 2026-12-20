@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shot2React / Proof sheets</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #191918; color: #f6f3eb; font: 16px system-ui, sans-serif }
+  header, nav { display: flex; flex-wrap: wrap; align-items: center; gap: 1em; padding: 1em 3vw }
+  header { border-bottom: 1px solid #585852 }
+  h1 { margin: 0; font: bold clamp(26px, 4vw, 60px)/1 'Arial Narrow', sans-serif; letter-spacing: -.055em }
+  h1 span { color: #ff6944 }
+  header a { color: inherit; margin-left: auto }
+  label, figcaption { font: 14px monospace }
+  select, button { display: block; margin: .45em 0 0; background: #f6f3eb; color: #191918; border: 0; padding: .65em; font: 16px system-ui }
+  nav { align-items: end }
+  :focus-visible { outline: 3px solid #ff6944; outline-offset: 3px }
+  main { display: flex; align-items: flex-start; gap: 2vw; padding: 1em 3vw }
+  figure { flex: 1; margin: 0; min-width: 0; text-align: center }
+  img { max-width: 100%; max-height: 76vh }
+  figcaption { margin-bottom: .75rem }
+  footer { padding: 1em 3vw; color: #c2beb6; font-size: .875em }
+  @media(max-width:720px) { main { display: grid; gap: 24px } }
+</style>
+<header><h1>Shot2React <span>/ Proof sheets</span></h1><a href="critique.md">Critique</a></header>
+<nav aria-label="Screenshot selection">
+  <label>Screen<select id="screenName"></select></label>
+  <label>Viewport<select id="widthChoice"><option>1440</option><option>820</option><option>390</option></select></label>
+  <label>Compare with<select id="compare"><option value="">Final only</option><option value="one">First pass</option><option value="old" selected>Previous design</option></select></label>
+  <label id="frames">Frame<select id="frame"></select></label>
+</nav>
+<main aria-live="polite"></main>
+<footer>Captured in Chromium with sample projects. Open any image at its saved size. The scan uses a paced sample stream. The gated editors use fixture data.</footer>
+<script>
+  const get = id => document.getElementById(id)
+  const screenName = get("screenName"), widthChoice = get("widthChoice"), compare = get("compare"), frame = get("frame")
+  const screens = {
+    landing:"Landing", hero:"Demo sequence", workspace:"Workspace", scan:"Generation sequence",
+    linked:"Source highlight", night:"Dark workspace", transition:"Palette sequence", diff:"Compare versions",
+    region:"Region editor", tokens:"Design tokens", export:"Export", celebration:"First ZIP",
+    library:"Library", live:"Library preview", empty:"Empty library", loading:"Loading", upload:"New project",
+    login:"Sign in", register:"Register", error:"Sign-in error", settings:"Settings", shared:"Public preview",
+    "landing-night":"Dark landing", story:"Scroll story", slider:"Source slider", faq:"FAQ"
+  }
+  for (const [key, name] of Object.entries(screens)) screenName.add(new Option(name, key))
+  const legacy = {landing:"landing",workspace:"workspace",night:"night",transition:"commands",diff:"compare",region:"region",tokens:"tokens",export:"export",library:"library",empty:"empty",login:"login"}
+  function choose(){
+    const key = screenName.value
+    const count = {hero:6,scan:4,transition:3}[key] || 1
+    frame.replaceChildren()
+    for (let i=0; i<count; i++) frame.add(new Option((i+1)+" / "+count, i))
+    get("frames").hidden = count === 1
+    widthChoice.disabled = ["linked","celebration"].includes(key)
+    compare.options[1].disabled = ["linked","celebration","register","error","shared","loading","live","landing-night","slider","faq"].includes(key)
+    compare.options[2].disabled = !legacy[key]
+    if (compare.selectedOptions[0].disabled) compare.value = compare.options[1].disabled ? "" : "one"
+    render()
+  }
+  function render(){
+    const key = screenName.value, width = widthChoice.disabled ? "1440" : widthChoice.value
+    const file = key + (frame.length > 1 ? frame.value : "") + "-" + width + ".jpg"
+    const main = document.querySelector("main")
+    main.replaceChildren()
+    function add(path,caption){
+      const fig = document.createElement("figure"), a = document.createElement("a"), img = new Image(), label = document.createElement("figcaption")
+      label.textContent = caption + " · " + width + "px"
+      img.src = a.href = path
+      img.alt = screens[key] + " · " + label.textContent
+      a.append(img)
+      fig.append(label,a)
+      main.append(fig)
+    }
+    if (compare.value === "old") add(legacy[key]+"-after-"+width+".png","Previous design")
+    if (compare.value === "one") add("proof1/"+file,"First pass")
+    add("proof2/"+file,"Final")
+  }
+  screenName.onchange = choose
+  widthChoice.onchange = compare.onchange = frame.onchange = render
+  choose()
+</script>
+</html>

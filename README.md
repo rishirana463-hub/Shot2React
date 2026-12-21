@@ -1,37 +1,71 @@
+<div align="center">
+
 # Shot2React
+
+**Turn screenshots into editable React and Tailwind projects.**
+
+[Try the interactive demo](https://shot2react.vercel.app/) · [Run locally](#run-locally) · [Workspace](#workspace) · [Deployment](#deployment)
 
 [![CI](https://github.com/rishirana463-hub/Shot2React/actions/workflows/ci.yml/badge.svg)](https://github.com/rishirana463-hub/Shot2React/actions/workflows/ci.yml)
 
-Shot2React helps designers and developers turn screenshots into editable React and Tailwind projects. A creator can upload several states of a screen, ask for a targeted change, compare two versions, and take the result into a Vite or Next.js project.
+</div>
 
-**Local status** — Without a Gemini key you get a clearly marked sample component. Its layout is fixed, so different screenshots can give the same result. A configured key selects Gemini even if an old configuration specifies the sample provider. The [verification record](docs/verification.md) separates local test evidence from outstanding model and deployment checks.
+[![Shot2React demo showing the interactive Stereo Dept. record player](docs/shot2react-demo.png)](https://shot2react.vercel.app/)
 
-![Shot2React landing page](docs/screenshot.png)
+On the **[public demo](https://shot2react.vercel.app/)**, choose **Scan sample**, follow the record shop from screenshot to components, then press **Play**. Drag the divider below the demo to compare the design and JSX.
+
+The demo runs entirely in the browser. For accounts, uploads, saved projects and Gemini generation, [run the full studio locally](#run-locally).
+
+## Workspace
+
+![The local studio showing a form & field reference, JSX source, version history and a mobile preview](docs/shot2react-workspace.png)
+
+1. **Bring a reference.** Drop, paste or select up to four PNG, JPEG or WebP files, each up to 5 MiB. The first image is the primary view. The others can show related screens or states.
+2. **Choose your output.** Pick JSX or TSX, toggle responsive layout and describe any changes. Check the result at 375, 768 and 1280 pixels.
+3. **Refine the details.** With Gemini enabled, select a region or adjust detected colors and fonts. Compare versions side by side and restore an earlier one without spending a generation credit.
+4. **Take the code with you.** Download a Vite or Next.js Pages Router starter, or share a read-only link pinned to one version. Revoke the link when the review is over.
+
+| New project | Region editing |
+| --- | --- |
+| [![Screenshot uploader, output options and sample gallery](docs/ui/new-project-after-light-1440.png)](docs/ui/new-project-after-light-1440.png) | [![Selecting part of a dashboard for a targeted edit](docs/ui/proof2/region-1440.jpg)](docs/ui/proof2/region-1440.jpg) |
+
+[More screenshots](docs/ui/README.md) · [Version comparison](docs/ui/proof2/diff-1440.jpg) · [Export options](docs/ui/proof2/export-1440.jpg)
 
 ## Run locally
 
-Use a current Node.js 22 LTS release (22.13 or newer) and npm. In the repository root run
+Use Node.js 22.13 or newer and npm. Run these commands from a terminal.
 
 ```sh
+git clone https://github.com/rishirana463-hub/Shot2React.git
+cd Shot2React
 npm ci
 npx playwright install chromium
 npm run dev
 ```
 
-Open [the studio](http://127.0.0.1:5173). Vite proxies `/api` to Express on port 3001. PGlite keeps the local database in `.data/postgres` and the local object store uses `.data/images`. Run one local API against this directory at a time. Chromium is needed by visual comparison and the browser test suite.
+Open [localhost on port 5173](http://127.0.0.1:5173), create an account and choose **New project → Studio → Use sample screenshot**. Select **Create project**, then **Generate**.
 
-To enable screenshot generation, create an ignored root `.env` using [.env.example](.env.example) as the variable list. Set `LLM_API_KEY` privately, choose `LLM_PROVIDER=gemini` to fail startup if the key is missing, and restart. Leave `SESSION_SECRET` unset locally to generate a private one on disk, or choose a unique random value. Keep API secrets out of Vite and browser code.
+| Mode | Setup | What to expect |
+| --- | --- | --- |
+| Local sample | No API key | A fixed example component for exploring the workflow, regardless of the screenshot. |
+| Gemini · Fast | Set a server key | Screenshot analysis, React generation, static checks and review. A sandboxed browser checks rendering when available. |
+| Gemini · High fidelity | Server key and sandboxed Chromium | The renderer compares the output to your reference and keeps the best measured revision. Extra passes use more provider quota. |
 
-**Optional seed** — Before starting the server, set a local `SEED_PASSWORD` (10–128 characters) and run `npm run seed`. Sign in as `sample@example.test`. The seed creates a sample project with one version and consumes one local daily credit. Existing accounts stay unchanged. It declines production, external databases, private buckets and real providers.
+### Enable Gemini
 
-## Creator workflow
+Create a `.env` file in the repository root using [the example](.env.example) as a guide. Set `LLM_API_KEY` privately and restart the server. Set `LLM_PROVIDER=gemini` to make startup fail if the key is missing. A configured key always selects Gemini.
 
-1. Create an account. Open the command palette with **Ctrl/⌘ K**, then choose **New project**. Search your library by title or sort it by name or last update. Select, paste or drop up to four PNG, JPEG or WebP screenshots, each up to 5 MiB. The first sets the comparison view. Additional images describe related pages or states.
-2. Choose JSX or TSX. **Fast** runs analysis, planning, generation, static checks and self-review. It verifies that the component mounts when a sandboxed Chromium worker is available. **High fidelity** also compares offline browser renders with the primary screenshot. Its first use checks for a sandboxed Chromium worker before contacting Gemini.
-3. Inspect the preview at 375, 768 or 1280 pixels and switch between source files. At 1120 pixels and above, Split shows the chat, code and preview together. Drag either divider or focus it and use the arrow keys. Narrow screens use Preview and Code tabs. Ask for changes in chat, use a quick suggestion or retry with a reported compile or runtime error. In Gemini mode you can mark a region on a particular screenshot or edit detected fonts and colors. For a multi-file region edit only one planned module is replaced. Shared component edits can still affect multiple locations.
-4. Name a version or compare two versions side by side. The gallery button in Version history switches from reference thumbnails with version colors to isolated live previews of visible revisions. Undo and restore append a version and preserve history. They cost no generation credit.
-5. Share a read-only version, revoke it, or download its source. Vite and Next.js Pages Router archives include package scripts, Tailwind, ESLint, a README and an environment example. The explicit StackBlitz action sends the project source to a third party. Review generated code before running, uploading or publishing it.
-6. Settings exports your profile, generation history, feedback, share metadata and private WebP files in a ZIP. The browser assembles the download in memory. Account deletion requires typing `DELETE`.
+> [!IMPORTANT]
+> Gemini receives the supplied images during generation. Only use screenshots you have permission to process. Keep API keys out of Git and all `VITE_*` variables. Review generated code before running it or sending it to StackBlitz.
+
+<details>
+<summary>Local storage, ports and optional seed data</summary>
+
+Vite proxies `/api` to Express on port 3001. PGlite stores local data in `.data/postgres` and the local object store uses `.data/images`. Run one local API against this directory at a time. Leave `SESSION_SECRET` unset locally to generate a private one on disk.
+
+Before starting the server, set a local `SEED_PASSWORD` (10–128 characters) and run `npm run seed`. Sign in as `sample@example.test`. The seed creates a sample project with one version and consumes one local daily credit. Existing accounts stay unchanged. The seed declines production, external databases, private buckets and real providers.
+
+</details>
 
 ## How the project works
 
@@ -44,11 +78,16 @@ To enable screenshot generation, create an ignored root `.env` using [.env.examp
 | [eval](eval/README.md) and [evals](evals) | Twenty original screenshot cases and the paired evaluation runner |
 | [tests](tests) | Vitest, real PostgreSQL API tests, Playwright workflows, axe and exported starter checks |
 
+<details>
+<summary>Generation checks, quotas and preview isolation</summary>
+
 The private generation endpoint reserves a quota slot in a PostgreSQL transaction. User and global locks protect the daily limits, which default to 10 per user and 1,000 overall. A stable UUID in `Idempotency-Key` lets the browser recover a completed request without buying another generation. Usage includes running and successful generations, excludes restores, and resets at midnight UTC. Deleting a project preserves the day’s charges. The cleanup job expires stale reservations and retries storage deletions every minute.
 
 The [model adapter](apps/api/src/model.ts) sends structured responses to the [pipeline](apps/api/src/pipeline.ts). A matching full-reference analysis can be reused from the selected private version. New designs request a single App file. Existing projects can retain multiple modules. The generator checks imports and syntax, runs ESLint and bundles a standalone preview. Strict TSX type diagnostics appear as warnings unless they indicate broken imports. Up to three repairs receive the previous source and the check diagnostic. The third requests a simpler component in the same language. If the final attempt fails, expand **Preview check details** in the workspace. A broken optional revision leaves the last verified draft intact. High fidelity keeps the highest measured score across the draft, self-review and up to two visual corrections, stopping at a plateau. Small visual changes may still conflict with a requested edit. The SSE response sends stage updates during generation and source chunks after validation. A slow client pauses the producer.
 
 High-fidelity scoring uses a separate worker and sandboxed browser. Generated code never executes in the API process. The interactive preview uses a cross-origin Sandpack iframe and needs Sandpack and Tailwind CDN connectivity. [Security notes](docs/security-review.md) explain what leaves the application and which controls depend on the hosts.
+
+</details>
 
 ## Verification and evaluation
 
@@ -66,7 +105,15 @@ Tests start an isolated PostgreSQL server or use an isolated schema in `TEST_DAT
 
 With a real key, `npm run eval -- --case mobile-shop` checks one case and `npm run eval -- --compare` runs the paired corpus. These calls consume provider quota. See [the evaluation guide](eval/README.md), [sample harness results](docs/evals/2026-12-19.md) and [change log](CHANGELOG.md). Standard estimated usage for the default model uses the [Gemini pricing table](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite). Set both per-million token rates for a different model or agreement. A missing rate gives an unknown estimate.
 
-## Deploy to Vercel and Render
+## Deployment
+
+### Interactive demo on Vercel
+
+The [hosted demo](https://shot2react.vercel.app/) uses the Vite project in `apps/web` with access to workspace files outside that directory. Set `VITE_SHOWCASE_ONLY=1` in Vercel before building. This skips account requests, redirects private routes to the demo and omits the API proxy. No database or provider credentials are needed.
+
+### Full studio on Vercel and Render
+
+Remove `VITE_SHOWCASE_ONLY` from the target environment, configure the services below and redeploy. Without a valid `RENDER_API_ORIGIN`, a full studio build on Vercel will fail.
 
 The [Render blueprint](render.yaml) specifies a single paid Starter API instance. No service is created by local builds. Keep one API replica while IP rate limits use process memory. The browser reaches Render through a same-origin Vercel rewrite.
 

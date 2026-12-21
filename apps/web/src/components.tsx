@@ -16,6 +16,7 @@ import {
 import { useApp } from "./context";
 import { api, json } from "./lib";
 import { UsageMeter } from "./UsageMeter";
+import { showcaseOnly, repository } from "./showcase";
 import { animate } from "framer-motion/dom/mini";
 function enter(node: HTMLElement | null) {
   if (
@@ -263,19 +264,38 @@ export function Shell({
               </button>
             </>
           ) : (
-            <Link to="/login">Sign in</Link>
+            !showcaseOnly && <Link to="/login">Sign in</Link>
           )}
-          <Link
-            to="/app/new"
-            className="button primary"
-            aria-label={user ? "New project" : "Get started"}
-          >
-            {user ? <Plus size={16} /> : null}
-            <span>{user ? "New project" : "Get started"}</span>
-            {!user && <ArrowRight size={16} />}
-          </Link>
+          {showcaseOnly ? (
+            <a
+              className="button primary"
+              href={repository}
+              aria-label="Shot2React on GitHub"
+            >
+              GitHub <ArrowUpRight size={16} />
+            </a>
+          ) : (
+            <Link
+              to="/app/new"
+              className="button primary"
+              aria-label={user ? "New project" : "Get started"}
+            >
+              {user ? <Plus size={16} /> : null}
+              <span>{user ? "New project" : "Get started"}</span>
+              {!user && <ArrowRight size={16} />}
+            </Link>
+          )}
         </div>
       </header>
+      {showcaseOnly && (
+        <div className="provider-note">
+          Interactive demo ·{" "}
+          <a href={repository + "#run-locally"}>
+            <u>Run locally</u>
+          </a>{" "}
+          for uploads and Gemini generation.
+        </div>
+      )}
       {config?.provider === "fake" && !config.hasApiKey && (
         <div className="provider-note">
           Demo generator active. Add a Gemini key on the server to convert your

@@ -35,3 +35,17 @@ it("keeps the API ahead of the SPA fallback and protects private content", async
     value: "no-store",
   });
 });
+
+it("keeps the explicitly selected static demo independent from the live API", async () => {
+  vi.stubEnv("VITE_SHOWCASE_ONLY", "1");
+  vi.stubEnv("RENDER_API_ORIGIN", "");
+  const { config } = await import("../apps/web/vercel");
+  expect(config.rewrites).toEqual([
+    { source: "/((?!api/).*)", destination: "/index.html" },
+  ]);
+  expect(
+    config.headers[0].headers.some(
+      (header) => header.key === "Content-Security-Policy",
+    ),
+  ).toBe(true);
+});

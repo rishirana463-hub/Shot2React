@@ -16,6 +16,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Shell } from "./components";
+import { showcaseOnly, repository } from "./showcase";
 
 const steps = ["Screenshot", "Analysis", "Components", "Live app"];
 const sampleCode = `import { useState } from 'react'
@@ -398,9 +399,18 @@ export function Home() {
             chat, test it live, then take the code with you.
           </p>
           <div className="actions">
-            <Link to="/app/new" className="button primary magnet">
-              Start building <ArrowUpRight />
-            </Link>
+            {showcaseOnly ? (
+              <a
+                href={repository + "#workspace"}
+                className="button primary magnet"
+              >
+                View workspace <ArrowUpRight />
+              </a>
+            ) : (
+              <Link to="/app/new" className="button primary magnet">
+                Start building <ArrowUpRight />
+              </Link>
+            )}
             <a href="#how-it-works">How it works ↓</a>
           </div>
         </div>
@@ -461,9 +471,15 @@ export function Home() {
         </div>
       </section>
       <footer className="closing">
-        <Link to="/app/new">
-          Your turn. <ArrowRight />
-        </Link>
+        {showcaseOnly ? (
+          <a href={repository + "#run-locally"}>
+            Run locally <ArrowRight />
+          </a>
+        ) : (
+          <Link to="/app/new">
+            Your turn. <ArrowRight />
+          </Link>
+        )}
         <Link to="/terms">Terms of use</Link>
       </footer>
     </Shell>

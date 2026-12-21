@@ -11,6 +11,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { User, Usage } from "@shot2react/shared";
 import { api, HttpError, sessionExpired } from "./lib";
+import { showcaseOnly } from "./showcase";
 type PendingDrop = { owner: string; files: File[] };
 type Account = { user: User; usage: Usage };
 type Context = {
@@ -63,6 +64,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [clearPrivate, client, forgetAccount]);
   const me = useQuery<Account | null>({
+    enabled: !showcaseOnly,
     queryKey: ["me"],
     queryFn: async ({ signal }) => {
       const current = await api<Account>("/me", { signal }).catch((error) => {
@@ -93,6 +95,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [me.data?.usage.resetsAt, client]);
   const conf = useQuery({
+    enabled: !showcaseOnly,
     queryKey: ["config"],
     queryFn: () => api<NonNullable<Context["config"]>>("/config"),
   });

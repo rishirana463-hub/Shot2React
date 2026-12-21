@@ -1,10 +1,12 @@
 // Executed by Vercel during configuration, never included in the browser bundle.
+const showcaseOnly = process.env.VITE_SHOWCASE_ONLY === "1";
 const origin = process.env.RENDER_API_ORIGIN;
 if (
-  !origin ||
-  !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$/.test(
-    origin,
-  )
+  !showcaseOnly &&
+  (!origin ||
+    !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$/.test(
+      origin,
+    ))
 )
   throw new Error(
     "Set RENDER_API_ORIGIN to the Render service HTTPS origin without a trailing slash.",
@@ -15,7 +17,9 @@ export const config = {
   buildCommand: "npm run build",
   outputDirectory: "dist",
   rewrites: [
-    { source: "/api/:path*", destination: `${origin}/api/:path*` },
+    ...(showcaseOnly
+      ? []
+      : [{ source: "/api/:path*", destination: `${origin}/api/:path*` }]),
     { source: "/((?!api/).*)", destination: "/index.html" },
   ],
   headers: [

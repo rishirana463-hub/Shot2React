@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppProvider, useApp } from "./context";
 import { Loading, Shell, ErrorMessage, Empty } from "./components";
 import { Home } from "./Home";
+import { showcaseOnly } from "./showcase";
 import "./styles.css";
 import "./studio.css";
 import "@fontsource/barlow-condensed/latin-700.css";
@@ -89,6 +90,9 @@ class ErrorBoundary extends React.Component<
   }
 }
 function App() {
+  const { pathname } = useLocation();
+  if (showcaseOnly && pathname !== "/" && pathname !== "/terms")
+    return <Navigate to="/" replace />;
   return (
     <Routes>
       <Route path="/" element={<Home />} />

@@ -71,7 +71,9 @@ try {
     const version = project.versions[0];
     expect(version.status).toBe("succeeded");
     expect(version.model).not.toBe("sample-provider");
-    expect(Object.keys(version.files).length).toBeGreaterThanOrEqual(2);
+    expect(
+      version.files[version.options.typescript ? "App.tsx" : "App.jsx"],
+    ).toMatch(/export default/);
     expect(version.prompt_tokens).toBeGreaterThan(0);
     const frame = page.frameLocator(".sp-preview iframe");
     await expect(frame.locator("#root > *").first()).toBeVisible({

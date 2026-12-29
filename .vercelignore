@@ -1,0 +1,15 @@
+.env*
+**/.env*
+.data/
+**/.data/
+**/node_modules/
+**/dist/
+apps/web/.server/
+coverage/
+playwright-report/
+test-results/
+eval/
+evals/
+docs/
+tests/
+*.log

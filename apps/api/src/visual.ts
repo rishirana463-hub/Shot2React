@@ -63,6 +63,7 @@ function capture(
 // concurrent probes and let the host recover from temporary launch failures.
 let probe: Promise<boolean> | undefined;
 export function rendererAvailable() {
+  if (process.env.SHOT2REACT_API === "vercel") return Promise.resolve(false);
   return (probe ??= capture(
     "export default function App(){return <main/>}",
     32,

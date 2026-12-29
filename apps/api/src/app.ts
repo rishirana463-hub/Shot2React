@@ -190,9 +190,9 @@ export async function createApp(db: Database, track?: ErrorTracker) {
     }),
   );
   app.use(express.json({ limit: "120kb", inflate: false }));
-  await fs.mkdir(dataDir, { recursive: true });
   let secret = config.SESSION_SECRET;
   if (!secret) {
+    await fs.mkdir(dataDir, { recursive: true });
     const f = path.join(dataDir, "session-secret");
     try {
       secret = await fs.readFile(f, "utf8");
@@ -236,6 +236,10 @@ export async function createApp(db: Database, track?: ErrorTracker) {
       provider: config.LLM_PROVIDER,
       hasApiKey: Boolean(config.LLM_API_KEY),
       googleEnabled,
+      ...(process.env.SHOT2REACT_API === "vercel" && {
+        uploadBudget: 4_000_000,
+        highFidelity: false,
+      }),
       dailyLimit: config.FREE_DAILY_LIMIT,
     }),
   );

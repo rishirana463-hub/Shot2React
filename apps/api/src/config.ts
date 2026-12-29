@@ -35,6 +35,7 @@ const schema = z.object({
   GOOGLE_CALLBACK_URL: z.string().optional(),
   STORAGE_ENDPOINT: z.string().optional(),
   STORAGE_BUCKET: z.string().optional(),
+  BLOB_STORE_ID: z.string().optional(),
   STORAGE_ACCESS_KEY_ID: z.string().optional(),
   STORAGE_SECRET_ACCESS_KEY: z.string().optional(),
 });
@@ -82,10 +83,10 @@ if (
     Boolean(config.STORAGE_SECRET_ACCESS_KEY) !==
       Boolean(config.STORAGE_ACCESS_KEY_ID) ||
     !config.DATABASE_URL ||
-    !config.STORAGE_BUCKET ||
+    (!config.STORAGE_BUCKET && !config.BLOB_STORE_ID) ||
     config.LLM_PROVIDER === "fake")
 )
   throw new Error(
-    "Production requires a unique SESSION_SECRET, HTTPS WEB_ORIGIN, DATABASE_URL, S3 storage, and a real AI provider.",
+    "Production requires a unique SESSION_SECRET, HTTPS WEB_ORIGIN, DATABASE_URL, S3 or private Blob storage, and a real AI provider.",
   );
 export const dataDir = process.env.DATA_DIR || path.join(root, ".data");

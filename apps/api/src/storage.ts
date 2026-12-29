@@ -34,7 +34,14 @@ export async function putImage(key: string, data: Buffer) {
         ContentType: "image/webp",
       }),
     );
-  else {
+  else if (config.BLOB_STORE_ID) {
+    const { put } = await import("@vercel/blob");
+    await put(key, data, {
+      access: "private",
+      addRandomSuffix: false,
+      contentType: "image/webp",
+    });
+  } else {
     await fs.mkdir(path.join(dataDir, "images"), { recursive: true });
     await fs.writeFile(location(key), data);
   }
@@ -46,6 +53,12 @@ export async function getImage(key: string) {
     );
     return Buffer.from(await r.Body!.transformToByteArray());
   }
+  if (config.BLOB_STORE_ID) {
+    const { get } = await import("@vercel/blob");
+    const blob = await get(key, { access: "private", useCache: false });
+    if (!blob?.stream) throw new Error("Private screenshot unavailable");
+    return Buffer.from(await new Response(blob.stream).arrayBuffer());
+  }
   return fs.readFile(location(key));
 }
 export async function deleteImage(key: string) {
@@ -53,5 +66,8 @@ export async function deleteImage(key: string) {
     await s3.send(
       new DeleteObjectCommand({ Bucket: config.STORAGE_BUCKET, Key: key }),
     );
-  else await fs.rm(location(key), { force: true });
+  else if (config.BLOB_STORE_ID) {
+    const { del } = await import("@vercel/blob");
+    await del(key);
+  } else await fs.rm(location(key), { force: true });
 }

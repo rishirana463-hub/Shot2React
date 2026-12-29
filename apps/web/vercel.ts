@@ -1,8 +1,10 @@
 // Executed by Vercel during configuration, never included in the browser bundle.
 const showcaseOnly = process.env.VITE_SHOWCASE_ONLY === "1";
+const hosted = !showcaseOnly && process.env.SHOT2REACT_API === "vercel";
 const origin = process.env.RENDER_API_ORIGIN;
 if (
   !showcaseOnly &&
+  !hosted &&
   (!origin ||
     !/^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.onrender\.com$/.test(
       origin,
@@ -14,12 +16,28 @@ if (
 
 export const config = {
   framework: "vite",
-  buildCommand: "npm run build",
+  buildCommand: hosted
+    ? "cd ../.. && npm install --workspaces --include-workspace-root --include=dev --ignore-scripts --no-audit --no-fund && node apps/api/build-vercel.mjs && npm run build -w apps/web"
+    : "npm run build",
+  ...(hosted && {
+    functions: {
+      "api/handler.js": {
+        maxDuration: 300,
+        includeFiles:
+          "../../node_modules/{@types/{react,prop-types}/**,csstype/{package.json,index.d.ts},lucide-react/{package.json,dist/lucide-react.d.ts},typescript/lib/lib.*.d.ts,@esbuild/linux-x64/**}",
+      },
+    },
+  }),
   outputDirectory: "dist",
   rewrites: [
     ...(showcaseOnly
       ? []
-      : [{ source: "/api/:path*", destination: `${origin}/api/:path*` }]),
+      : [
+          {
+            source: "/api/:path*",
+            destination: hosted ? "/api/handler" : `${origin}/api/:path*`,
+          },
+        ]),
     { source: "/((?!api/).*)", destination: "/index.html" },
   ],
   headers: [

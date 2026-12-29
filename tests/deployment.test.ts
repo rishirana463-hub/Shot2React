@@ -49,3 +49,26 @@ it("keeps the explicitly selected static demo independent from the live API", as
     ),
   ).toBe(true);
 });
+
+it("routes hosted uploads and generation to the built-in API without Render", async () => {
+  vi.stubEnv("SHOT2REACT_API", "vercel");
+  vi.stubEnv("RENDER_API_ORIGIN", "");
+  const { config } = await import("../apps/web/vercel");
+  expect(config.rewrites[0]).toEqual({
+    source: "/api/:path*",
+    destination: "/api/handler",
+  });
+  expect(config.rewrites[1].destination).toBe("/index.html");
+});
+
+it("accepts private Blob storage in production without a local filesystem", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("SESSION_SECRET", "x".repeat(48));
+  vi.stubEnv("WEB_ORIGIN", "https://studio.example.com");
+  vi.stubEnv("LLM_API_KEY", "test");
+  vi.stubEnv("DATABASE_URL", "postgres://localhost/test");
+  vi.stubEnv("STORAGE_BUCKET", "");
+  vi.stubEnv("BLOB_STORE_ID", "store_test");
+  const { config } = await import("../apps/api/src/config");
+  expect(config.LLM_PROVIDER).toBe("gemini");
+});

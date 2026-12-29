@@ -5,6 +5,7 @@ export default [
     ignores: [
       "**/dist/**",
       "**/.data/**",
+      "**/.server/**",
       "coverage/**",
       "eval/results/**",
       "playwright-report/**",

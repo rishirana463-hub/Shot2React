@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 eval/results/
 *.log
+.vercel
+apps/web/.server/

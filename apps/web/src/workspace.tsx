@@ -1002,7 +1002,7 @@ function ProjectWorkspace() {
                 Responsive
               </label>
             </div>
-            {config?.provider === "gemini" && (
+            {config?.provider === "gemini" && config.highFidelity !== false && (
               <div className="composer-options">
                 <label htmlFor="fidelity">Generation mode</label>
                 <select

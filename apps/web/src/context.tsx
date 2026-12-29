@@ -24,6 +24,8 @@ type Context = {
     provider: string;
     hasApiKey?: boolean;
     googleEnabled: boolean;
+    uploadBudget?: number;
+    highFidelity?: boolean;
     dailyLimit: number;
   };
   refresh: () => Promise<void>;

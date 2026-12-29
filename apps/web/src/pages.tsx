@@ -42,6 +42,7 @@ import {
 import { useApp } from "./context";
 import { api, json, date, copy } from "./lib";
 import { PreviewPane } from "./PreviewPane";
+import { fitUpload } from "./fit-upload";
 
 import { Demo } from "./Home";
 export function Auth({ register = false }: { register?: boolean }) {
@@ -568,7 +569,7 @@ function ScreenshotPreview({
   ) : null;
 }
 export function NewProject() {
-  const { user, notify, pendingDrop } = useApp(),
+  const { user, notify, pendingDrop, config } = useApp(),
     nav = useNavigate(),
     client = useQueryClient();
   const [files, setFiles] = useState<File[]>([]),
@@ -646,7 +647,8 @@ export function NewProject() {
     setError("");
     try {
       const form = new FormData();
-      for (const screenshot of files) form.append("image", screenshot);
+      const upload = await fitUpload(files, config?.uploadBudget);
+      for (const screenshot of upload) form.append("image", screenshot);
       form.append(
         "title",
         file.name

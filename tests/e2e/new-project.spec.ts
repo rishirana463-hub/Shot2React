@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -146,4 +148,44 @@ test("New Project cards and samples fit both themes", async ({ page }) => {
   await create.click();
   await expect(page).toHaveURL(/\/app\/p\//);
   await expect(page.getByLabel("Output format")).toHaveValue("tsx");
+});
+
+test("fits a large valid screenshot into the hosted request budget", async ({
+  page,
+}) => {
+  const registration = await page.request.post("/api/auth/register", {
+    data: {
+      name: "Upload test",
+      email: "large-upload@example.test",
+      password: "browser-test-password",
+    },
+  });
+  expect(registration.status()).toBe(201);
+  await page.route("**/api/config", async (route) => {
+    await route.fulfill({
+      json: { provider: "fake", dailyLimit: 10, uploadBudget: 4000000 },
+    });
+  });
+  await page.goto("/app/new");
+  const buffer = await sharp(randomBytes(1600 * 1000 * 3), {
+    raw: { width: 1600, height: 1000, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  expect(buffer.length).toBeGreaterThan(4500000);
+  expect(buffer.length).toBeLessThan(5242880);
+  await page
+    .getByLabel("Screenshot file")
+    .setInputFiles({ name: "large.png", mimeType: "image/png", buffer });
+  const upload = page.waitForRequest(
+    (req) => req.method() === "POST" && req.url().endsWith("/api/projects"),
+  );
+  await page
+    .getByRole("button", { name: "Create project", exact: true })
+    .click();
+  expect((await upload).postDataBuffer()!.length).toBeLessThan(4100000);
+  await page.waitForURL("**/app/p/*");
+  await expect(
+    page.getByRole("button", { name: "Generate", exact: true }),
+  ).toBeEnabled();
 });

@@ -32,6 +32,11 @@ export async function api<T = any>(
       ...options.headers,
     },
   });
+  if (res.status === 413 && options.body instanceof FormData)
+    throw new HttpError(
+      "Upload too large. Try fewer or smaller screenshots.",
+      413,
+    );
   const body = await res.json();
   if (!res.ok)
     throw new HttpError(

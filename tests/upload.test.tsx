@@ -134,3 +134,17 @@ it("shows a sample download error next to the sample and clears it on retry", as
   await screen.findByLabelText("Remove form-and-field.png");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("keeps the upload available for retry when the host rejects a large request before the API", async () => {
+  vi.stubGlobal(
+    "fetch",
+    async () => new Response("Request too large", { status: 413 }),
+  );
+  mount();
+  fireEvent.change(picker(), { target: { files: [image("keep.png")] } });
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /smaller|fewer/i,
+  );
+  expect(screen.getByText("keep.png")).toBeTruthy();
+});

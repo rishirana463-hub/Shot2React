@@ -6,7 +6,7 @@
 - `apps/web`: React functional components, Vite, Tailwind/CSS, TanStack Query for server state, React state for local controls, Sandpack previews, JSZip exports.
 - `apps/api`: Express, Zod, Gemini/sample provider adapters, PostgreSQL sessions and parameterized SQL. Prisma manages release migrations; PGlite supports local development.
 - `packages/shared` contains shared schemas and SSE utilities. `tests` contains Vitest, API and Playwright checks. `eval` holds fixtures and `evals` runs screenshot evaluation.
-- Deployment target: Vercel web, Render API, managed PostgreSQL, private S3-compatible storage.
+- Hosted deployment: Vercel web and Node API, Neon PostgreSQL and private Vercel Blob. Render API and private S3-compatible storage remain an alternative.
 
 ## Conventions
 
@@ -42,4 +42,4 @@
 
 ## Current focus
 
-See docs/verification.md for the tested local branch. The multi-stage Docker image and PostgreSQL migration sequence were exercised locally. High fidelity requires a sandbox-capable renderer. Set RENDER_API_ORIGIN in the Vercel project for apps/web/vercel.ts. Real-provider evaluation, published deployment, OAuth, streaming, cookies and proxy IP checks remain open. Keep hosted actions within the user's requested scope.
+See docs/verification.md for the tested local branch. The multi-stage Docker image and PostgreSQL migration sequence were exercised locally. High fidelity requires a sandbox-capable renderer. Production uses SHOT2REACT_API=vercel and Fast mode. RENDER_API_ORIGIN is for the external API deployment only. Keep hosted actions within the user's requested scope.

@@ -4,7 +4,7 @@
 
 **Turn screenshots into editable React and Tailwind projects.**
 
-[Try the interactive demo](https://shot2react.vercel.app/) · [Run locally](#run-locally) · [Workspace](#workspace) · [Deployment](#deployment)
+[Upload a screenshot](https://shot2react.vercel.app/app/new) · [Run locally](#run-locally) · [Workspace](#workspace) · [Deployment](#deployment)
 
 [![CI](https://github.com/rishirana463-hub/Shot2React/actions/workflows/ci.yml/badge.svg)](https://github.com/rishirana463-hub/Shot2React/actions/workflows/ci.yml)
 
@@ -12,9 +12,9 @@
 
 [![Shot2React demo showing the interactive Stereo Dept. record player](docs/shot2react-demo.png)](https://shot2react.vercel.app/)
 
-On the **[public demo](https://shot2react.vercel.app/)**, choose **Scan sample**, follow the record shop from screenshot to components, then press **Play**. Drag the divider below the demo to compare the design and JSX.
+Open **[New project](https://shot2react.vercel.app/app/new)**, sign in or create an account, and choose a screenshot. Select JSX or TSX, click **Create project**, then **Generate**. The hosted workspace uses Gemini in Fast mode.
 
-The demo runs entirely in the browser. For accounts, uploads, saved projects and Gemini generation, [run the full studio locally](#run-locally).
+To explore without signing in, use **Scan sample** on the [home page](https://shot2react.vercel.app/). This plays an interactive example in your browser.
 
 ## Workspace
 
@@ -107,13 +107,23 @@ With a real key, `npm run eval -- --case mobile-shop` checks one case and `npm r
 
 ## Deployment
 
-### Interactive demo on Vercel
+### Hosted studio on Vercel
 
-The [hosted demo](https://shot2react.vercel.app/) uses the Vite project in `apps/web` with access to workspace files outside that directory. Set `VITE_SHOWCASE_ONLY=1` in Vercel before building. This skips account requests, redirects private routes to the demo and omits the API proxy. No database or provider credentials are needed.
+The live site serves the web app and Express API from one Vercel project with the root directory set to `apps/web` and access to the parent workspace. The build bundles the API for a Node function. Keep `VITE_SHOWCASE_ONLY` unset in production.
+
+1. Connect a Neon database and a **private** Vercel Blob store to production. Use the pooled `DATABASE_URL` for the service and run `npm run migrate` with the direct connection before deploying. Blob uses `BLOB_STORE_ID` with Vercel's runtime identity.
+2. Set `SHOT2REACT_API=vercel`, `WEB_ORIGIN` to the exact HTTPS origin, and configure server secrets `SESSION_SECRET` (at least 32 random characters) and `LLM_API_KEY`. Set `LLM_MODEL`, `FREE_DAILY_LIMIT` and `GLOBAL_DAILY_GENERATION_CAP` to match the provider budget.
+3. Deploy from the repository root and verify `/api/ready`. With `WEB_ORIGIN` set to the deployed URL, run `node --import tsx tests/production-smoke.ts` for a real generation with a disposable account.
+
+Large upload batches are compressed in the browser to fit the hosted request size. The server still validates and re-encodes images. High fidelity requires a separate sandboxed browser host. Database reservations enforce generation limits across instances. IP throttling is per instance and cleanup runs on incoming requests.
+
+### Optional interactive demo on Vercel
+
+For a static preview, set `VITE_SHOWCASE_ONLY=1` before building. This skips account requests, redirects private routes to the demo and omits the API proxy. No database or provider credentials are needed.
 
 ### Full studio on Vercel and Render
 
-Remove `VITE_SHOWCASE_ONLY` from the target environment, configure the services below and redeploy. Without a valid `RENDER_API_ORIGIN`, a full studio build on Vercel will fail.
+For this separate API deployment, leave both `VITE_SHOWCASE_ONLY` and `SHOT2REACT_API` unset and supply a valid `RENDER_API_ORIGIN`.
 
 The [Render blueprint](render.yaml) specifies a single paid Starter API instance. No service is created by local builds. Keep one API replica while IP rate limits use process memory. The browser reaches Render through a same-origin Vercel rewrite.
 

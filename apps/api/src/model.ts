@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { config } from "./config.js";
 
 export type ModelEvent =
+  | { type: "retry"; status: number; fallbackModel?: string }
   | { type: "delta"; text: string }
   | { type: "usage"; promptTokens: number; completionTokens: number };
 
@@ -11,6 +12,7 @@ type ModelRequest = {
   prompt: string;
   images: Buffer[];
   schema?: object;
+  optional?: boolean;
   maxOutputTokens: number;
   signal: AbortSignal;
 };
@@ -27,6 +29,8 @@ function transient(error: unknown) {
 
 export class GeminiProvider implements ModelProvider {
   private readonly ai = new GoogleGenAI({ apiKey: config.LLM_API_KEY });
+  // A provider belongs to one generation. Never change the process default.
+  private model = config.LLM_MODEL;
 
   async checkModel() {
     try {
@@ -63,7 +67,7 @@ export class GeminiProvider implements ModelProvider {
       let started = false;
       try {
         const params = {
-          model: config.LLM_MODEL,
+          model: this.model,
           contents: [{ role: "user", parts }],
           config: {
             systemInstruction: request.system,
@@ -110,8 +114,19 @@ export class GeminiProvider implements ModelProvider {
           retrySeconds(error)
         )
           throw error;
-        if (started || attempt >= 2 || !transient(error)) throw error;
-        await delay(250 * 2 ** attempt, undefined, { signal });
+        if (started || request.optional || attempt >= 2 || !transient(error))
+          throw error;
+        const status = error instanceof ApiError ? error.status : 502;
+        const fallback = config.LLM_FALLBACK_MODEL;
+        const switchModel =
+          status >= 500 && fallback && fallback !== this.model;
+        if (switchModel) this.model = fallback;
+        yield {
+          type: "retry",
+          status,
+          fallbackModel: switchModel ? this.model : undefined,
+        };
+        await delay(1000 * 2 ** attempt, undefined, { signal });
       }
     }
   }
@@ -226,6 +241,7 @@ export function describeGeminiError(error: unknown) {
     return {
       status,
       code: "GEMINI_UNAVAILABLE",
-      message: "Gemini is temporarily unavailable. Please retry shortly.",
+      message:
+        "Gemini is still unavailable after automatic retries. Wait a minute and retry this project.",
     };
 }

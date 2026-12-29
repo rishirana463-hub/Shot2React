@@ -8,6 +8,7 @@ vi.mock("../apps/api/src/config", () => ({
     LLM_PROVIDER: "gemini",
     LLM_API_KEY: "test-only",
     LLM_MODEL: "gemini-2.5-flash",
+    LLM_FALLBACK_MODEL: "gemini-3.1-flash-lite",
   },
 }));
 const scoreVisual = vi.hoisted(() => vi.fn());
@@ -71,9 +72,12 @@ const input: ProviderInput = {
 
 // Exercise the real Gemini adapter and static checker. Only the external HTTP
 // responses and browser scores are controlled by these tests.
+const attemptedModels: string[] = [];
 function model(...replies: unknown[]) {
+  attemptedModels.length = 0;
   const requests: string[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    attemptedModels.push(String(_url).split("/models/")[1]?.split(":")[0]);
     requests.push(String(init.body));
     const reply = replies.shift();
     if (reply === undefined) throw new Error("Unexpected model request");
@@ -261,6 +265,37 @@ it("caps backoff at two retries for a persistent outage", async () => {
   const requests = model(429, 503, 503);
   await expect(run()).rejects.toMatchObject({ status: 503 });
   expect(requests).toHaveLength(3);
+});
+
+it("resumes the failed step on the backup model after a 503 and keeps the original analysis", async () => {
+  const requests = model(analysis, plan, 503, project("Recovered"), approved);
+  const result = await run();
+  expect(attemptedModels).toEqual([
+    "gemini-2.5-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite",
+  ]);
+  expect(requests[3]).toEqual(requests[2]);
+  expect(result.stages.some((stage) => /backup/i.test(stage.text))).toBe(true);
+  expect(result.code).toContain("Recovered");
+  expect(result.usage).toMatchObject({
+    promptTokens: 80,
+    completionTokens: 28,
+  });
+}, 15000);
+
+it("keeps a verified draft when review returns HTTP 503", async () => {
+  const requests = model(analysis, plan, project("Ready"), 503, 503, 503);
+  expect((await run()).code).toContain("Ready");
+  expect(requests).toHaveLength(4);
+}, 15000);
+
+it("does not switch models for invalid credentials", async () => {
+  const requests = model(403);
+  await expect(run()).rejects.toMatchObject({ status: 403 });
+  expect(requests).toHaveLength(1);
 });
 
 it("does not issue a model request after cancellation", async () => {

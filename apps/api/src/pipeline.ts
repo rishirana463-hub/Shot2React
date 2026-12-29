@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { GenerationEvent, ProviderInput } from "./llm.js";
 import {
+  describeGeminiError,
   InvalidGeneratedCode,
   previewDiagnostic,
   InvalidModelResponse,
@@ -112,6 +113,7 @@ export async function* generateProject(
   const current = input.currentFiles ?? input.currentCode;
   let promptTokens = 0,
     completionTokens = 0;
+  let optional = false;
 
   async function* ask<T>(
     stage: string,
@@ -127,13 +129,25 @@ export async function* generateProject(
     let raw = "";
     for await (const event of provider.stream({
       system,
+      optional,
       prompt: instruction + "\n" + JSON.stringify(context),
       images: includeImages ? images : [],
       schema: jsonSchema(schema),
       maxOutputTokens,
       signal,
     })) {
-      if (event.type === "delta") {
+      if (event.type === "retry") {
+        yield {
+          type: "stage",
+          text:
+            stage +
+            (event.fallbackModel
+              ? " · Trying backup Gemini model"
+              : " · Retrying"),
+          retryStatus: event.status,
+          fallbackModel: event.fallbackModel,
+        };
+      } else if (event.type === "delta") {
         raw += event.text;
         if (raw.length > 256 * 1024)
           throw new InvalidModelResponse("MAX_TOKENS");
@@ -267,6 +281,7 @@ export async function* generateProject(
     best.code !== input.currentCode &&
     code === input.currentCode;
   input.onDraft?.("generated", best.code);
+  optional = true;
   // A later optional pass must not discard a draft that already rendered.
   try {
     const review = yield* ask(
@@ -310,10 +325,14 @@ export async function* generateProject(
     }
   } catch (error) {
     signal.throwIfAborted();
+    const failure = describeGeminiError(error);
     if (!(
       error instanceof InvalidGeneratedCode ||
       error instanceof InvalidModelResponse ||
-      error instanceof SyntaxError
+      error instanceof SyntaxError ||
+      failure?.code === "GEMINI_UNAVAILABLE" ||
+      failure?.code === "GEMINI_TIMEOUT" ||
+      failure?.code === "GEMINI_RATE_LIMIT"
     ))
       throw error;
     yield { type: "stage", text: "Keeping the last verified preview" };

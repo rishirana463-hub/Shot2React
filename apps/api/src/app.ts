@@ -791,8 +791,11 @@ export async function createApp(db: Database, track?: ErrorTracker) {
       });
       let promptTokens: number | null = null;
       let completionTokens: number | null = null;
+      let fallbackModel: string | undefined;
+      let stage = "Loading references";
+      // A mixed-model run cannot be priced using only the primary rates.
       const cost = () =>
-        promptTokens === null || completionTokens === null
+        fallbackModel || promptTokens === null || completionTokens === null
           ? null
           : estimatedCost(promptTokens, completionTokens);
       try {
@@ -830,6 +833,13 @@ export async function createApp(db: Database, track?: ErrorTracker) {
               await send("delta", { text: event.text });
               break;
             case "stage":
+              stage = event.text;
+              if (event.fallbackModel) fallbackModel = event.fallbackModel;
+              if (event.retryStatus)
+                req.log.warn(
+                  { stage, status: event.retryStatus, fallback: !!fallbackModel },
+                  "Retrying Gemini request",
+                );
               await send("stage", { text: event.text });
               break;
             case "usage":
@@ -846,7 +856,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         await db.transaction(async (tx) => {
           controller.signal.throwIfAborted();
           const saved = await tx.query(
-            "UPDATE generations SET code=$1,status='succeeded',prompt_tokens=$2,completion_tokens=$3,latency_ms=$4,files=$6,analysis=$7,visual_score=$8,estimated_usd=$9,edit=$10 WHERE id=$5 AND status='streaming' RETURNING id",
+            "UPDATE generations SET code=$1,status='succeeded',prompt_tokens=$2,completion_tokens=$3,latency_ms=$4,files=$6,analysis=$7,visual_score=$8,estimated_usd=$9,edit=$10,model=COALESCE($11,model) WHERE id=$5 AND status='streaming' RETURNING id",
             [
               code,
               promptTokens,
@@ -860,6 +870,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
               input.region || input.tokens
                 ? { region: input.region, tokens: input.tokens }
                 : null,
+              fallbackModel,
             ],
           );
           if (!saved.rows.length)
@@ -899,7 +910,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
             failureCode,
           );
         await db.query(
-          "UPDATE generations SET status=$1,error_code=$2,prompt_tokens=$5,completion_tokens=$6,estimated_usd=$7 WHERE id=$3 AND status=$4",
+          "UPDATE generations SET status=$1,error_code=$2,prompt_tokens=$5,completion_tokens=$6,estimated_usd=$7,model=COALESCE($8,model) WHERE id=$3 AND status=$4",
           [
             canceled ? "canceled" : "failed",
             failureCode,
@@ -908,6 +919,7 @@ export async function createApp(db: Database, track?: ErrorTracker) {
             promptTokens,
             completionTokens,
             cost(),
+            fallbackModel,
           ],
         );
         finish("error", {
@@ -931,6 +943,8 @@ export async function createApp(db: Database, track?: ErrorTracker) {
         req.log.info(
           {
             generationId: reserved.id,
+            stage,
+            fallback: !!fallbackModel,
             promptTokens,
             completionTokens,
             estimatedUsd: cost(),

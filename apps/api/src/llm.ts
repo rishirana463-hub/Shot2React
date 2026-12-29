@@ -20,7 +20,12 @@ export type ProviderInput = {
 };
 export type GenerationEvent =
   | ModelEvent
-  | { type: "stage"; text: string }
+  | {
+      type: "stage";
+      text: string;
+      retryStatus?: number;
+      fallbackModel?: string;
+    }
   | {
       type: "artifact";
       files: Record<string, string>;

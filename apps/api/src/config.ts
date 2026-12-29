@@ -17,6 +17,11 @@ const schema = z.object({
   SESSION_SECRET: z.string().min(32).optional(),
   LLM_PROVIDER: z.enum(["fake", "gemini"]).optional(),
   LLM_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),
+  LLM_FALLBACK_MODEL: z
+    .string()
+    .trim()
+    .regex(/^(gemini-[a-z0-9.-]+)?$/)
+    .optional(),
   LLM_API_KEY: z.string().trim().optional(),
   LLM_INPUT_USD_PER_MILLION: z.coerce
     .number()

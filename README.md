@@ -115,6 +115,8 @@ The live site serves the web app and Express API from one Vercel project with th
 2. Set `SHOT2REACT_API=vercel`, `WEB_ORIGIN` to the exact HTTPS origin, and configure server secrets `SESSION_SECRET` (at least 32 random characters) and `LLM_API_KEY`. Set `LLM_MODEL`, `FREE_DAILY_LIMIT` and `GLOBAL_DAILY_GENERATION_CAP` to match the provider budget.
 3. Deploy from the repository root and verify `/api/ready`. With `WEB_ORIGIN` set to the deployed URL, run `node --import tsx tests/production-smoke.ts` for a real generation with a disposable account.
 
+Set `LLM_FALLBACK_MODEL=gemini-3.1-flash-lite` to retry a failed step on a backup Gemini model during temporary service outages. Recovery uses the same generation credit. A temporary outage during optional review keeps the checked draft. Mixed-model runs record the final model and omit the cost estimate.
+
 Large upload batches are compressed in the browser to fit the hosted request size. The server still validates and re-encodes images. High fidelity requires a separate sandboxed browser host. Database reservations enforce generation limits across instances. IP throttling is per instance and cleanup runs on incoming requests.
 
 ### Optional interactive demo on Vercel

@@ -278,7 +278,12 @@ describe("Project and generation API (real PostgreSQL)", () => {
     const spy = vi
       .spyOn(provider, "generate")
       .mockImplementationOnce(async function* () {
-        yield { type: "stage" as const, text: "Checking layout" };
+        yield {
+          type: "stage" as const,
+          text: "Checking layout",
+          retryStatus: 503,
+          fallbackModel: "gemini-3.1-flash-lite",
+        };
         yield {
           type: "usage" as const,
           promptTokens: 100,
@@ -294,6 +299,10 @@ describe("Project and generation API (real PostgreSQL)", () => {
         .send({ options: { fidelity: "high" } })
         .expect(200);
       expect(frames(result.text).some((f) => f.event === "stage")).toBe(true);
+      const accountAfterRetry = await request(app)
+        .get("/api/me")
+        .set("Cookie", user.cookie);
+      expect(accountAfterRetry.body.usage.used).toBe(1);
       await request(app)
         .post(`/api/projects/${p.id}/restore`)
         .set("Cookie", user.cookie)
@@ -313,6 +322,8 @@ describe("Project and generation API (real PostgreSQL)", () => {
           options: { fidelity: "high" },
         });
       expect(versions[1]).toMatchObject({
+        model: "gemini-3.1-flash-lite",
+        estimated_usd: null,
         prompt_tokens: 100,
         completion_tokens: 200,
       });
